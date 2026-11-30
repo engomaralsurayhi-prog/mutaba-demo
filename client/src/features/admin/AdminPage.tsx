@@ -1,0 +1,564 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, Minus, Pencil, Plus, ShieldAlert } from 'lucide-react';
+import { useState } from 'react';
+import {
+  POSITION_CATEGORY_LABELS,
+  RECORD_TYPES,
+  RECORD_TYPE_LABELS,
+  ROLES,
+  ROLE_LABELS,
+  type Permission,
+  type PositionCategory,
+  type Role,
+} from '@shared/domain';
+import { ActionDialog, type ActionSpec } from '../../components/ActionDialog';
+import { Badge } from '../../components/StatusBadge';
+import { useToast } from '../../components/Toast';
+import { Button, Card, ErrorState, Field, FormError, Input, LoadingRegion, Modal, PageHeader, Select, Skeleton, Tabs, cx } from '../../components/ui';
+import { ApiError, apiGet, apiSend } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
+import { fmtDateTime } from '../../lib/format';
+import { useReference, type Reference } from '../../lib/reference';
+import { useUrlParams } from '../../lib/url';
+
+interface UserRow {
+  id: number;
+  name: string;
+  username: string;
+  role: Role;
+  title: string | null;
+  active: number;
+  is_demo: number;
+  scope_sites: string;
+  scope_departments: string;
+  scope_record_types: string;
+  last_login: string | null;
+}
+interface TgUser {
+  id: number;
+  telegram_linked: number;
+}
+
+const parse = (s: string): string[] => {
+  try {
+    return JSON.parse(s) as string[];
+  } catch {
+    return [];
+  }
+};
+
+const TABS = [
+  { key: 'users', label: 'المستخدمون' },
+  { key: 'roles', label: 'الأدوار' },
+  { key: 'scopes', label: 'النطاقات' },
+  { key: 'lists', label: 'القوائم المرجعية' },
+];
+
+export function AdminPage() {
+  const { can } = useAuth();
+  const { params, set } = useUrlParams();
+  const tab = TABS.find((t) => t.key === params.tab)?.key ?? 'users';
+  if (!can('admin.manage')) {
+    return <ErrorState error={new ApiError(403, 'هذه الصفحة لمدير المنصة فقط')} />;
+  }
+  return (
+    <div>
+      <PageHeader title="الإدارة" context="إدارة المستخدمين وأدوارهم والمواقع المسموحة لكل منهم، والقوائم المرجعية." />
+      <Card>
+        <div className="px-4 pt-2">
+          <Tabs label="أقسام الإدارة" tabs={TABS} value={tab} onChange={(v) => set({ tab: v === 'users' ? null : v })} />
+        </div>
+        {tab === 'users' && <UsersTab />}
+        {tab === 'roles' && <RolesTab />}
+        {tab === 'scopes' && <ScopesTab />}
+        {tab === 'lists' && <ListsTab />}
+      </Card>
+    </div>
+  );
+}
+
+function scopeText(list: string[], ref: Reference | undefined, kind: 'sites' | 'departments' | 'types'): string {
+  if (list.includes('*')) return 'الكل';
+  if (kind === 'sites') return list.map((s) => ref?.sites.find((x) => x.id === s)?.name ?? s).join('، ');
+  if (kind === 'departments') return list.map((d) => ref?.departments.find((x) => String(x.id) === d)?.name ?? d).join('، ');
+  return list.map((t) => RECORD_TYPE_LABELS[t as keyof typeof RECORD_TYPE_LABELS] ?? t).join('، ');
+}
+
+function UsersTab() {
+  const ref = useReference();
+  const users = useQuery({ queryKey: ['/admin/users'], queryFn: () => apiGet<UserRow[]>('/admin/users') });
+  const tg = useQuery({ queryKey: ['/telegram/admin-links'], queryFn: () => apiGet<TgUser[]>('/telegram/admin-links') });
+  const [editing, setEditing] = useState<UserRow | 'new' | null>(null);
+  const [confirm, setConfirm] = useState<ActionSpec | null>(null);
+  const linked = new Set((tg.data ?? []).filter((x) => x.telegram_linked).map((x) => x.id));
+  const askUnlink = (u: UserRow) =>
+    setConfirm({
+      title: 'إلغاء ربط تليجرام',
+      confirmLabel: 'إلغاء الربط',
+      variant: 'danger',
+      summary: `سيتوقف وصول إشعارات المنصة إلى تليجرام للمستخدم «${u.name}»، ويُسجَّل الإجراء في سجل التدقيق.`,
+      fields: [],
+      submit: () => apiSend('DELETE', `/telegram/admin-links/${u.id}`),
+      successMessage: 'تم إلغاء ربط تليجرام',
+    });
+  return (
+    <div className="p-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted">دخول «الطرف الثاني» ليس ضمن النسخة الأولى — لا يُتاح إنشاء حسابات له حتى يُحسم.</p>
+        <Button variant="primary" icon={<Plus className="size-4" aria-hidden />} onClick={() => setEditing('new')}>
+          مستخدم جديد
+        </Button>
+      </div>
+      {users.error && <ErrorState error={users.error} onRetry={() => users.refetch()} />}
+      {users.isLoading && (
+        <LoadingRegion>
+          <Skeleton className="h-48" />
+        </LoadingRegion>
+      )}
+      {users.data && (
+        <div className="overflow-x-auto rounded-md border border-border">
+          <table className="w-full text-sm">
+            <thead className="bg-surface-subtle text-xs text-muted">
+              <tr>
+                {['الاسم', 'الحساب', 'الدور', 'المواقع', 'الإدارات', 'أنواع السجلات', 'تليجرام', 'الحالة', 'آخر دخول', ''].map((h) => (
+                  <th key={h} scope="col" className="h-11 px-3 text-right font-semibold">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {users.data.map((u) => (
+                <tr key={u.id} className="border-t border-border">
+                  <td className="px-3 py-2">
+                    <span className="font-medium">{u.name}</span>
+                    {u.is_demo ? <span className="mr-2 rounded-sm bg-warning-soft px-1 text-xs text-warning">تجريبي</span> : null}
+                  </td>
+                  <td className="ref px-3 py-2">{u.username}</td>
+                  <td className="px-3 py-2">{ROLE_LABELS[u.role]}</td>
+                  <td className="px-3 py-2 text-xs">{scopeText(parse(u.scope_sites), ref.data, 'sites')}</td>
+                  <td className="px-3 py-2 text-xs">{scopeText(parse(u.scope_departments), ref.data, 'departments')}</td>
+                  <td className="px-3 py-2 text-xs">{scopeText(parse(u.scope_record_types), ref.data, 'types')}</td>
+                  <td className="px-3 py-2 text-xs">
+                    {linked.has(u.id) ? (
+                      <span className="inline-flex items-center gap-2">
+                        <Badge tone="success">مربوط</Badge>
+                        <Button size="sm" variant="danger-outline" onClick={() => askUnlink(u)}>
+                          إلغاء الربط
+                        </Button>
+                      </span>
+                    ) : (
+                      <span className="text-muted">غير مربوط</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2">{u.active ? <Badge tone="success">نشط</Badge> : <Badge tone="neutral">معطل</Badge>}</td>
+                  <td className="num px-3 py-2 text-xs">{fmtDateTime(u.last_login)}</td>
+                  <td className="px-3 py-2">
+                    <Button size="sm" variant="quiet" icon={<Pencil className="size-4" aria-hidden />} onClick={() => setEditing(u)}>
+                      تعديل
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {editing && <UserForm user={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      <ActionDialog spec={confirm} onClose={() => setConfirm(null)} />
+    </div>
+  );
+}
+
+function MultiCheck({ legend, options, value, onChange }: { legend: string; options: { value: string; label: string }[]; value: string[]; onChange: (v: string[]) => void }) {
+  const all = value.includes('*');
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-1 text-sm font-medium">
+        {legend} <span className="text-danger">*</span>
+      </legend>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={all} onChange={(e) => onChange(e.target.checked ? ['*'] : [])} />
+        الكل
+      </label>
+      <div className="flex flex-wrap gap-3">
+        {options.map((o) => (
+          <label key={o.value} className={cx('flex items-center gap-2 text-sm', all && 'text-disabled')}>
+            <input
+              type="checkbox"
+              disabled={all}
+              className="size-4 accent-[var(--color-primary)]"
+              checked={all || value.includes(o.value)}
+              onChange={(e) => onChange(e.target.checked ? [...value, o.value] : value.filter((x) => x !== o.value))}
+            />
+            {o.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function UserForm({ user, onClose }: { user: UserRow | null; onClose: () => void }) {
+  const ref = useReference();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [name, setName] = useState(user?.name ?? '');
+  const [username, setUsername] = useState(user?.username ?? '');
+  const [role, setRole] = useState<Role>(user?.role ?? 'supervisor');
+  const [active, setActive] = useState(user ? !!user.active : true);
+  const [sites, setSites] = useState<string[]>(user ? parse(user.scope_sites) : ['*']);
+  const [depts, setDepts] = useState<string[]>(user ? parse(user.scope_departments) : ['*']);
+  const [types, setTypes] = useState<string[]>(user ? parse(user.scope_record_types) : ['*']);
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const preview = useQuery({
+    queryKey: ['scope-preview', role, sites, depts, types],
+    queryFn: () => apiSend<{ counts: Record<string, number | null>; note: string | null }>('POST', '/admin/scope-preview', { role, scope_sites: sites, scope_departments: depts, scope_record_types: types }),
+    enabled: sites.length > 0 && depts.length > 0 && types.length > 0,
+  });
+
+  const scopeChanged =
+    !user ||
+    user.role !== role ||
+    JSON.stringify(parse(user.scope_sites)) !== JSON.stringify(sites) ||
+    JSON.stringify(parse(user.scope_departments)) !== JSON.stringify(depts) ||
+    JSON.stringify(parse(user.scope_record_types)) !== JSON.stringify(types);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const body = { name, username, role, active, scope_sites: sites, scope_departments: depts, scope_record_types: types };
+      if (user) await apiSend('PATCH', `/admin/users/${user.id}`, body);
+      else await apiSend('POST', '/admin/users', body);
+      await qc.invalidateQueries();
+      toast('success', user ? 'تم حفظ التعديلات' : 'تم إنشاء المستخدم');
+      onClose();
+    } catch (e) {
+      setError(e);
+      setConfirming(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      title={user ? `تعديل المستخدم — ${user.name}` : 'مستخدم جديد'}
+      onClose={onClose}
+      width="max-w-2xl"
+      footer={
+        confirming ? (
+          <>
+            <span className="ml-auto flex items-center gap-2 text-sm text-warning">
+              <ShieldAlert className="size-4" aria-hidden /> تأكيد تغيير النطاق؟ سيطبَّق فوراً على كل استعلام في الخادم.
+            </span>
+            <Button onClick={() => setConfirming(false)} disabled={busy}>
+              رجوع
+            </Button>
+            <Button variant="primary" loading={busy} onClick={save}>
+              تأكيد وحفظ
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button onClick={onClose}>إلغاء</Button>
+            <Button variant="primary" onClick={() => (scopeChanged ? setConfirming(true) : save())}>
+              حفظ
+            </Button>
+          </>
+        )
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <FormError error={error} />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="الاسم" required>
+            {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} />}
+          </Field>
+          <Field label="الحساب" required hint="أحرف لاتينية وأرقام">
+            {(id, d) => <Input id={id} aria-describedby={d} className="ltr" value={username} onChange={(e) => setUsername(e.target.value)} />}
+          </Field>
+          <Field label="الدور" required hint="الاعتماد حصراً لدور «معتمد»؛ مدير المنصة لا يرث صلاحية الاعتماد">
+            {(id, d) => (
+              <Select id={id} aria-describedby={d} value={role} onChange={(e) => setRole(e.target.value as Role)}>
+                {ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABELS[r]}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm">
+            <input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={active} onChange={(e) => setActive(e.target.checked)} />
+            حساب نشط
+          </label>
+        </div>
+        <MultiCheck legend="المواقع" options={(ref.data?.sites ?? []).map((s) => ({ value: s.id, label: s.name }))} value={sites} onChange={setSites} />
+        <MultiCheck legend="الإدارات" options={(ref.data?.departments ?? []).map((d) => ({ value: String(d.id), label: d.name }))} value={depts} onChange={setDepts} />
+        <MultiCheck legend="أنواع السجلات" options={RECORD_TYPES.map((t) => ({ value: t, label: RECORD_TYPE_LABELS[t] }))} value={types} onChange={setTypes} />
+        <div className="rounded-sm border border-border bg-surface-subtle p-3 text-sm" aria-live="polite">
+          <p className="mb-2 font-semibold">معاينة النطاق — السجلات التي يمكن الوصول إليها</p>
+          {preview.data ? (
+            <ul className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+              {RECORD_TYPES.map((t) => (
+                <li key={t}>
+                  {RECORD_TYPE_LABELS[t]}: <span className="num font-medium">{preview.data.counts[t] ?? 'لا وصول'}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-muted">حدد المواقع والإدارات وأنواع السجلات لعرض المعاينة.</p>
+          )}
+          {preview.data?.note && <p className="mt-2 text-xs text-muted">{preview.data.note}</p>}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+const PERMISSION_ROWS: { label: string; perm: Permission | null; note?: Partial<Record<Role, string>> }[] = [
+  { label: 'عرض اللوحة والمؤشرات', perm: 'dashboard.view', note: { executor: 'المسند إليه فقط' } },
+  { label: 'إنشاء معاملة/مهمة/ملاحظة', perm: 'records.create' },
+  { label: 'إسناد وتحويل', perm: 'records.assign' },
+  { label: 'تحديث الحالة ورفع رد', perm: 'records.update', note: { executor: 'المسند إليه' } },
+  { label: 'مراجعة مخرج وإعادته', perm: 'deliverable.review' },
+  { label: 'اعتماد مخرج', perm: 'deliverable.approve' },
+  { label: 'مراجعة مبررات الغياب', perm: 'justification.review' },
+  { label: 'الاطلاع على وثائق الموظف الخاصة', perm: 'employee.private_docs', note: { supervisor: 'حسب الإذن', approver: 'حسب الإذن' } },
+  { label: 'عرض الوقائع التعاقدية', perm: 'facts.view' },
+  { label: 'إدارة المستخدمين والأدوار', perm: 'admin.manage' },
+  { label: 'الاطلاع على سجل التدقيق', perm: 'audit.view', note: { leader: 'ضمن النطاق', supervisor: 'ضمن النطاق', approver: 'ضمن النطاق' } },
+];
+
+function RolesTab() {
+  const ref = useReference();
+  return (
+    <div className="p-4">
+      <p className="mb-4 text-sm text-muted">مصفوفة الصلاحيات كما وردت في التصور المعتمد. الاعتماد حصراً لدور «معتمد» ويُفرض في الخادم. دور «ممثل الطرف الثاني» غير مدرج في النسخة الأولى (للحسم).</p>
+      <div className="overflow-x-auto rounded-md border border-border">
+        <table className="w-full text-sm">
+          <thead className="bg-surface-subtle text-xs text-muted">
+            <tr>
+              <th scope="col" className="h-11 px-3 text-right font-semibold">
+                الإجراء
+              </th>
+              {ROLES.map((r) => (
+                <th key={r} scope="col" className="px-3 text-center font-semibold">
+                  {ROLE_LABELS[r]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {PERMISSION_ROWS.map((row) => (
+              <tr key={row.label} className="border-t border-border">
+                <th scope="row" className="px-3 py-2 text-right font-normal">
+                  {row.label}
+                </th>
+                {ROLES.map((r) => {
+                  const has = !!row.perm && !!ref.data?.roles.find((x) => x.key === r)?.permissions.includes(row.perm);
+                  return (
+                    <td key={r} className="px-3 py-2 text-center">
+                      {has ? (
+                        <span className="inline-flex flex-col items-center text-success">
+                          <Check className="size-4" aria-label="مسموح" />
+                          {row.note?.[r] && <span className="text-xs text-muted">{row.note[r]}</span>}
+                        </span>
+                      ) : (
+                        <Minus className="mx-auto size-4 text-disabled" aria-label="غير مسموح" />
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function ScopesTab() {
+  const ref = useReference();
+  const users = useQuery({ queryKey: ['/admin/users'], queryFn: () => apiGet<UserRow[]>('/admin/users') });
+  return (
+    <div className="p-4">
+      <p className="mb-4 text-sm text-muted">لكل مستخدم نطاق = المواقع × الإدارات × أنواع السجلات. يُطبَّق في الخادم على كل استعلام وكل طلب مباشر بالرقم، وأي سجل خارج النطاق يُعامل كغير موجود.</p>
+      <div className="grid gap-3 md:grid-cols-2">
+        {users.data?.map((u) => (
+          <div key={u.id} className="rounded-md border border-border p-3">
+            <p className="font-medium">
+              {u.name} <span className="text-xs text-muted">— {ROLE_LABELS[u.role]}</span>
+            </p>
+            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+              <dt className="text-muted">المواقع</dt>
+              <dd>{scopeText(parse(u.scope_sites), ref.data, 'sites')}</dd>
+              <dt className="text-muted">الإدارات</dt>
+              <dd>{scopeText(parse(u.scope_departments), ref.data, 'departments')}</dd>
+              <dt className="text-muted">أنواع السجلات</dt>
+              <dd>{scopeText(parse(u.scope_record_types), ref.data, 'types')}</dd>
+              {u.role === 'executor' && (
+                <>
+                  <dt className="text-muted">تقييد إضافي</dt>
+                  <dd>السجلات المسندة إليه فقط</dd>
+                </>
+              )}
+            </dl>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface PositionRow {
+  id: number;
+  title: string;
+  category: PositionCategory;
+  site_id: string | null;
+  site_name: string | null;
+  required_count: number;
+  count_confirmed: number;
+  is_key: number;
+  is_loaded: number;
+  approved_occupied: number;
+}
+
+function ListsTab() {
+  const ref = useReference();
+  const positions = useQuery({ queryKey: ['/admin/positions'], queryFn: () => apiGet<PositionRow[]>('/admin/positions') });
+  const [action, setAction] = useState<ActionSpec | null>(null);
+  return (
+    <div className="flex flex-col gap-6 p-4">
+      <section>
+        <h2 className="mb-2 text-base font-semibold">المواقع</h2>
+        <p className="mb-3 text-xs text-muted">الأسماء الحالية مؤقتة كما وردت في المستند، وتُستبدل بالأسماء الفعلية عند توفرها. لا يُفترض حل تعارض «الميقات».</p>
+        <ul className="flex flex-wrap gap-3">
+          {ref.data?.sites.map((s) => (
+            <li key={s.id} className="flex items-center gap-2 rounded-md border border-border px-3 py-2">
+              <span className="font-medium">{s.name}</span>
+              <span className="ref text-xs text-muted">{s.id}</span>
+              <Button
+                size="sm"
+                variant="quiet"
+                onClick={() =>
+                  setAction({
+                    title: `تعديل اسم الموقع ${s.id}`,
+                    confirmLabel: 'حفظ',
+                    successMessage: 'تم تحديث اسم الموقع',
+                    fields: [{ name: 'name', label: 'اسم الموقع', type: 'text', required: true, defaultValue: s.name }],
+                    submit: (v) => apiSend('PATCH', `/admin/sites/${s.id}`, v),
+                  })
+                }
+              >
+                تعديل
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section>
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-base font-semibold">الإدارات</h2>
+          <Button
+            size="sm"
+            icon={<Plus className="size-4" aria-hidden />}
+            onClick={() =>
+              setAction({
+                title: 'إدارة جديدة',
+                confirmLabel: 'إضافة',
+                successMessage: 'تمت إضافة الإدارة',
+                fields: [{ name: 'name', label: 'اسم الإدارة', type: 'text', required: true }],
+                submit: (v) => apiSend('POST', '/admin/departments', v),
+              })
+            }
+          >
+            إضافة إدارة
+          </Button>
+        </div>
+        <ul className="flex flex-wrap gap-2">
+          {ref.data?.departments.map((d) => (
+            <li key={d.id}>
+              <button
+                type="button"
+                className="rounded-sm border border-border px-3 py-1.5 text-sm hover:bg-surface-subtle"
+                onClick={() =>
+                  setAction({
+                    title: 'تعديل الإدارة',
+                    confirmLabel: 'حفظ',
+                    successMessage: 'تم تحديث الإدارة',
+                    fields: [{ name: 'name', label: 'اسم الإدارة', type: 'text', required: true, defaultValue: d.name }],
+                    submit: (v) => apiSend('PATCH', `/admin/departments/${d.id}`, v),
+                  })
+                }
+              >
+                {d.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section>
+        <h2 className="mb-2 text-base font-semibold">الوظائف المطلوبة لكل موقع</h2>
+        <p className="mb-3 text-xs text-warning">الأعداد وقائمة «المناصب الرئيسية» إعدادات قابلة للتعديل لحين اعتماد جدول الكميات — لا تُستنتج من المنصة.</p>
+        {positions.error && <ErrorState error={positions.error} onRetry={() => positions.refetch()} />}
+        <div className="overflow-x-auto rounded-md border border-border">
+          <table className="w-full text-sm">
+            <thead className="bg-surface-subtle text-xs text-muted">
+              <tr>
+                {['الوظيفة', 'الفئة', 'الموقع', 'المطلوب', 'المعتمد المشغول', 'رئيسية', 'محمّلة', 'العدد مؤكد', ''].map((h) => (
+                  <th key={h} scope="col" className="h-11 px-3 text-right font-semibold">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {positions.data?.map((p) => (
+                <tr key={p.id} className="border-t border-border">
+                  <td className="px-3 py-2">{p.title}</td>
+                  <td className="px-3 py-2 text-xs">{POSITION_CATEGORY_LABELS[p.category]}</td>
+                  <td className="px-3 py-2 text-xs">{p.site_name ?? 'كل المواقع'}</td>
+                  <td className="num px-3 py-2">{p.required_count}</td>
+                  <td className="num px-3 py-2">{p.approved_occupied}</td>
+                  <td className="px-3 py-2">{p.is_key ? 'نعم' : '—'}</td>
+                  <td className="px-3 py-2">{p.is_loaded ? 'نعم' : '—'}</td>
+                  <td className="px-3 py-2">{p.count_confirmed ? <Badge tone="success">مؤكد</Badge> : <Badge tone="warning">عدد افتراضي — للحسم</Badge>}</td>
+                  <td className="px-3 py-2">
+                    <Button
+                      size="sm"
+                      variant="quiet"
+                      onClick={() =>
+                        setAction({
+                          title: `تعديل الوظيفة — ${p.title}`,
+                          confirmLabel: 'حفظ',
+                          successMessage: 'تم تحديث الوظيفة',
+                          fields: [
+                            { name: 'required_count', label: 'العدد المطلوب', type: 'text', required: true, defaultValue: String(p.required_count) },
+                            { name: 'is_key', label: 'وظيفة رئيسية', type: 'checkbox', defaultValue: p.is_key ? 'true' : 'false' },
+                            { name: 'is_loaded', label: 'محمّلة خارج جدول الكميات', type: 'checkbox', defaultValue: p.is_loaded ? 'true' : 'false' },
+                            { name: 'count_confirmed', label: 'العدد مؤكد من جدول الكميات', type: 'checkbox', defaultValue: p.count_confirmed ? 'true' : 'false' },
+                          ],
+                          submit: (v) => apiSend('PATCH', `/admin/positions/${p.id}`, v),
+                        })
+                      }
+                    >
+                      تعديل
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <ActionDialog spec={action} onClose={() => setAction(null)} />
+    </div>
+  );
+}

@@ -1,0 +1,57 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { createApp } from './app';
+import { DEFAULT_DB_PATH, openDb, scalar } from './db/connection';
+import { seed } from './db/seed';
+
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`);
+  if (i < 0) return undefined;
+  const v = process.argv[i + 1];
+  return v && !v.startsWith('--') ? v : 'true';
+}
+
+// .env is intentionally consumed only by Node's environment loader; secrets never enter logs or API responses.
+if (existsSync(resolve(process.cwd(), '.env'))) process.loadEnvFile(resolve(process.cwd(), '.env'));
+const port = Number(arg('port') ?? process.env.PORT ?? 3001);
+const serveStatic = arg('static') === 'true';
+const staticDir = resolve(process.cwd(), 'dist', 'client');
+
+const db = openDb(DEFAULT_DB_PATH);
+if (scalar(db, 'SELECT COUNT(*) FROM users') === 0) {
+  console.log('قاعدة البيانات فارغة — يجري تحميل البيانات التجريبية…');
+  seed(db);
+}
+
+if (serveStatic && !existsSync(staticDir)) {
+  console.warn('لم يُعثر على الواجهة المبنية في dist/client — شغّل npm run build أولاً.');
+}
+
+const app = createApp(db, { staticDir: serveStatic ? staticDir : undefined });
+const server = app.listen(port, () => {
+  console.log(`منصة «متابعة» تعمل على http://localhost:${port}${serveStatic ? '' : ' (واجهة برمجية فقط — الواجهة عبر Vite على 5173)'}`);
+});
+
+let stopBot: (() => Promise<void>) | undefined;
+let stopping = false;
+async function shutdown() {
+  if (stopping) return; stopping = true;
+  try { await stopBot?.(); } finally { server.close(() => { db.close(); }); }
+}
+process.on('SIGINT', () => { void shutdown(); });
+process.on('SIGTERM', () => { void shutdown(); });
+const telegramToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+if (telegramToken) {
+  import('./telegram/bot')
+    .then(({ startTelegram }) => startTelegram(db, telegramToken))
+    .then((stop) => {
+      stopBot = stop;
+    })
+    .catch((error: { error_code?: number }) => {
+      // Never print the error object itself: it can contain the request URL, which includes the token.
+      if (error?.error_code === 401 || error?.error_code === 404) console.error('تعذر تشغيل بوت تليجرام: الرمز غير صحيح. راجع TELEGRAM_BOT_TOKEN في ملف .env');
+      else console.error('تعذر تشغيل بوت تليجرام. تحقق من الرمز والاتصال بالإنترنت. المنصة تعمل بدون البوت.');
+    });
+} else {
+  console.log('بوت تليجرام غير مُعدّ (TELEGRAM_BOT_TOKEN فارغ) — المنصة تعمل بدونه.');
+}

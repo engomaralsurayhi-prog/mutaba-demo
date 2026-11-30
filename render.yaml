@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: mutaba-demo
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npx tsx server/index.ts --static
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22.13.0"
+      - key: MUTABA_SECRET
+        generateValue: true
