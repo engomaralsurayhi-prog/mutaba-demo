@@ -1,7 +1,7 @@
 # CLAUDE.md — منصة «متابعة»
 
 ## What this is
-A local, free, zero-account web platform for a Saudi government authority (الطرف الأول) to track transactions, consultant deliverables, consultant team attendance/coverage, field observations and contractual facts across three sites ("مسجد X", "Y", "Z" — placeholder names, keep them as-is and make them editable in Admin).
+A local, free, zero-account web platform for a supervising first party (الطرف الأول) — training demo with fictional data, representing no real organization — to track transactions, consultant deliverables, consultant team attendance/coverage, field observations and contractual facts across three sites ("مسجد X", "Y", "Z" — placeholder names, keep them as-is and make them editable in Admin).
 
 ## Source of truth (read before coding)
 1. `docs/التصور.md` — approved product concept (Arabic). Requirements, workflows, fields, roles, acceptance criteria (section 9). **Implement section 8 "النسخة الأولى" scope.**
