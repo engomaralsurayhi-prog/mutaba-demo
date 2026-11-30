@@ -17,11 +17,9 @@ if not exist node_modules (
   if errorlevel 1 ( echo فشل التثبيت. تأكد من الاتصال بالإنترنت. & pause & exit /b 1 )
 )
 
-if not exist dist\client\index.html (
-  echo [2/2] بناء الواجهة - مرة واحدة فقط...
-  call npm run build
-  if errorlevel 1 ( echo فشل البناء. & pause & exit /b 1 )
-)
+echo [2/2] بناء الواجهة من أحدث نسخة...
+call npm run build
+if errorlevel 1 ( echo فشل البناء. & pause & exit /b 1 )
 
 echo.
 echo المنصة تعمل الآن على http://localhost:4173
