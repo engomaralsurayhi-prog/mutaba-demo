@@ -37,9 +37,7 @@ export function LoginPage() {
       <div className="w-full max-w-2xl rounded-lg border border-border bg-surface">
         <header className="border-b border-border px-6 py-5">
           <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-md bg-primary text-lg font-bold text-white" aria-hidden>
-              م
-            </span>
+            <img src="/logo.svg" alt="" aria-hidden className="size-12 shrink-0" />
             <div>
               <h1 className="text-xl font-semibold">منصة «متابعة»</h1>
               <p className="text-sm text-muted">متابعة أعمال الإشراف والمخرجات التعاقدية — الطرف الأول</p>

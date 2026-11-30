@@ -109,9 +109,7 @@ function Sidebar({ onNavigate, onClose }: { onNavigate: () => void; onClose?: ()
   return (
     <nav aria-label="التنقل الرئيسي" className="flex h-full flex-col">
       <div className="flex h-16 items-center gap-2 border-b border-border px-4">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-sm font-bold text-white" aria-hidden>
-          م
-        </span>
+        <img src="/logo.svg" alt="" aria-hidden className="size-9 shrink-0" />
         <span className="flex-1 text-lg font-bold text-primary">متابعة</span>
         {onClose && (
           <button type="button" onClick={onClose} aria-label="إغلاق القائمة" title="إغلاق القائمة" className="min-[1100px]:hidden inline-flex size-10 items-center justify-center rounded-md text-muted hover:bg-surface-subtle hover:text-text">
