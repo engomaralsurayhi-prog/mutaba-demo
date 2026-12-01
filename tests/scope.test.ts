@@ -17,7 +17,7 @@ afterAll(async () => {
 });
 
 describe('server-side scope enforcement (criterion #3)', () => {
-  const ctx = ctxFor(db, 'supervisor.x'); // scope: مسجد X only
+  const ctx = ctxFor(db, 'supervisor.x'); // scope: موقع X only
 
   it('lists only records from the user scope', () => {
     const tx = listTransactions(ctx, lq(ctx)).rows;

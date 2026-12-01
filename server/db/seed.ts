@@ -33,7 +33,7 @@ type UserKey = 'leader' | 'supA' | 'supB' | 'exec' | 'appr' | 'admin';
 const USERS: { key: UserKey; name: string; username: string; role: Role; title: string; sites: string[]; types: string[] }[] = [
   { key: 'leader', name: 'م. عبدالله بن سعد الحربي', username: 'leader.demo', role: 'leader', title: 'وكيل الهيئة للتشغيل — حساب تجريبي', sites: ['*'], types: ['*'] },
   { key: 'supA', name: 'م. خالد بن فهد العتيبي', username: 'supervisor.all', role: 'supervisor', title: 'مشرف الطرف الأول — كل المواقع — حساب تجريبي', sites: ['*'], types: ['*'] },
-  { key: 'supB', name: 'أ. نورة بنت محمد القحطاني', username: 'supervisor.x', role: 'supervisor', title: 'مشرفة الطرف الأول — مسجد X فقط — حساب تجريبي', sites: ['X'], types: ['*'] },
+  { key: 'supB', name: 'أ. نورة بنت محمد القحطاني', username: 'supervisor.x', role: 'supervisor', title: 'مشرفة الطرف الأول — موقع X فقط — حساب تجريبي', sites: ['X'], types: ['*'] },
   { key: 'exec', name: 'أ. فيصل بن ناصر الدوسري', username: 'executor.demo', role: 'executor', title: 'مسؤول إجراء — حساب تجريبي', sites: ['X', 'Y'], types: ['transaction', 'observation'] },
   { key: 'appr', name: 'د. سلمان بن عبدالرحمن الشهري', username: 'approver.demo', role: 'approver', title: 'ممثل الطرف الأول المخول بالاعتماد — حساب تجريبي', sites: ['*'], types: ['*'] },
   { key: 'admin', name: 'أ. ريم بنت أحمد الزهراني', username: 'admin.demo', role: 'admin', title: 'مدير المنصة — حساب تجريبي', sites: ['*'], types: ['*'] },
@@ -59,7 +59,7 @@ export function seed(db: DB): void {
   try {
     tx(db, () => {
       /* ── reference data ── */
-      run(db, `INSERT INTO sites (id, name, sort) VALUES ('X','مسجد X',1), ('Y','مسجد Y',2), ('Z','مسجد Z',3)`);
+      run(db, `INSERT INTO sites (id, name, sort) VALUES ('X','موقع X',1), ('Y','موقع Y',2), ('Z','موقع Z',3)`);
       DEPARTMENTS.forEach((n, i) => run(db, 'INSERT INTO departments (id, name) VALUES (?,?)', [i + 1, n]));
       for (const u of USERS) {
         const { id } = run(
@@ -118,21 +118,21 @@ function seedStaffAndAttendance(
     { title: 'أخصائي مستودعات', category: 'other', site: null, required: 1, loaded: true, slots: '' },
     { title: 'مهندس عقود ومشتريات', category: 'engineer', site: null, required: 1, loaded: true, slots: 'a' },
     { title: 'مهندس تخطيط وجدولة', category: 'engineer', site: null, required: 1, loaded: true, slots: '' },
-    // مسجد X
+    // موقع X
     { title: 'مدير الموقع', category: 'manager', site: 'X', required: 1, key: true, slots: 'a' },
     { title: 'مهندس كهربائي', category: 'engineer', site: 'X', required: 1, key: true, slots: 'a' },
     { title: 'مهندس ميكانيكي', category: 'engineer', site: 'X', required: 1, key: true, slots: 'a' },
     { title: 'أخصائي سلامة', category: 'specialist', site: 'X', required: 1, key: true, slots: 'a' },
     { title: 'أخصائي حشود', category: 'specialist', site: 'X', required: 1, slots: 'a' },
     { title: 'فني كهربائي/ميكانيكي', category: 'technician', site: 'X', required: 3, shift: 'تغطية 3 ورديات 24/7', slots: 'aav', vacancySince: [23] },
-    // مسجد Y
+    // موقع Y
     { title: 'مدير الموقع', category: 'manager', site: 'Y', required: 1, key: true, slots: 'a' },
     { title: 'مهندس كهربائي', category: 'engineer', site: 'Y', required: 1, key: true, slots: 'p', vacancySince: [41] },
     { title: 'مهندس ميكانيكي', category: 'engineer', site: 'Y', required: 1, key: true, slots: 'a' },
     { title: 'أخصائي سلامة', category: 'specialist', site: 'Y', required: 1, key: true, slots: 'a' },
     { title: 'أخصائي حشود', category: 'specialist', site: 'Y', required: 1, slots: 'r' },
     { title: 'فني كهربائي/ميكانيكي', category: 'technician', site: 'Y', required: 3, shift: 'تغطية 3 ورديات 24/7', slots: 'aaa' },
-    // مسجد Z
+    // موقع Z
     { title: 'مدير الموقع', category: 'manager', site: 'Z', required: 1, key: true, slots: 'a' },
     { title: 'مهندس كهربائي', category: 'engineer', site: 'Z', required: 1, key: true, slots: 'a' },
     { title: 'مهندس ميكانيكي', category: 'engineer', site: 'Z', required: 1, key: true, slots: 'a' },
@@ -344,7 +344,7 @@ function seedTransactions(at: (who: UserKey, daysAgo: number, hour?: number) => 
     { ago: 16, due: 4, type: 'incoming', site: 'Y', dept: D.quality, subject: 'تقرير الطرف الثاني عن نتائج فحص جودة المياه', related: 'الطرف الثاني', owner: 'appr', priority: 'medium', end: 'awaiting_reply', nextParty: 'first_party', nextPartyName: 'المعتمد', nextStep: 'إبداء الرأي على نتائج الفحص' },
     { ago: 14, due: 6, type: 'task', site: 'X', dept: D.visitor, subject: 'رصد ملاحظات الزوار حول دورات المياه', owner: 'exec', priority: 'medium', end: 'assigned', nextStep: 'جمع البيانات الأسبوعية' },
     { ago: 12, due: 2, type: 'outgoing', site: 'Z', dept: D.maint, subject: 'طلب جدول الصيانة الوقائية للمولدات الاحتياطية', related: 'الطرف الثاني', owner: 'supA', priority: 'high', end: 'awaiting_reply', nextParty: 'second_party', nextPartyName: 'الطرف الثاني', nextStep: 'استلام الجدول' },
-    { ago: 10, due: 12, type: 'internal', site: 'Y', dept: D.ops, subject: 'تنسيق مواعيد دخول فرق النظافة مع إدارة المسجد', owner: 'supA', priority: 'low', end: 'assigned', nextStep: 'عقد اجتماع تنسيقي' },
+    { ago: 10, due: 12, type: 'internal', site: 'Y', dept: D.ops, subject: 'تنسيق مواعيد دخول فرق النظافة مع إدارة الموقع', owner: 'supA', priority: 'low', end: 'assigned', nextStep: 'عقد اجتماع تنسيقي' },
     { ago: 9, due: 9, type: 'incoming', site: 'X', dept: D.safety, subject: 'إفادة الدفاع المدني بموعد زيارة التفتيش الدورية', related: 'المديرية العامة للدفاع المدني', owner: 'supB', priority: 'high', end: 'under_review', nextStep: 'تجهيز ملف السلامة للزيارة' },
     { ago: 8, due: 5, type: 'task', site: 'X', dept: D.maint, subject: 'التحقق من إصلاح تسريب سقف المصلى الشمالي', owner: 'supB', priority: 'urgent', end: 'assigned', nextStep: 'زيارة ميدانية للتحقق' },
     { ago: 6, due: 15, type: 'incoming', site: 'Z', dept: D.visitor, subject: 'مقترح الطرف الثاني لتحسين اللوحات الإرشادية', related: 'الطرف الثاني', end: 'new' },
@@ -407,7 +407,7 @@ function seedTransactions(at: (who: UserKey, daysAgo: number, hour?: number) => 
     {
       ago: 25,
       site: 'X',
-      subject: 'اجتماع المتابعة الشهري مع الطرف الثاني — مسجد X',
+      subject: 'اجتماع المتابعة الشهري مع الطرف الثاني — موقع X',
       decisions: [
         { text: 'تقديم خطة معالجة ملاحظات التكييف خلال أسبوع', convert: { owner: 'supB', due: -10 } },
         { text: 'تسمية بديل لفني الوردية الليلية', convert: { owner: 'supA', due: 5 } },
@@ -417,7 +417,7 @@ function seedTransactions(at: (who: UserKey, daysAgo: number, hour?: number) => 
     {
       ago: 12,
       site: 'Y',
-      subject: 'اجتماع تنسيقي للسلامة والحشود — مسجد Y',
+      subject: 'اجتماع تنسيقي للسلامة والحشود — موقع Y',
       decisions: [
         { text: 'تحديث لوحات الإخلاء في الممرات الجانبية', convert: { owner: 'exec', due: 8 } },
         { text: 'تنفيذ تجربة إخلاء قبل نهاية الشهر', convert: { owner: 'supA', due: 18 } },
@@ -493,8 +493,8 @@ function seedDeliverables(at: (who: UserKey, daysAgo: number, hour?: number) => 
   mk(30, { name: 'خطة الاستجابة للطوارئ', type: 'plan', clause: 'إعداد خطط الطوارئ والإخلاء', sites: ['Y'], due: null, source: 'غير محدد في البرنامج الزمني' });
 
   // due (submission within 7 days)
-  mk(40, { name: 'التقرير الشهري — مسجد X', type: 'report', periodicity: 'monthly', clause: 'تقديم تقرير شهري عن أعمال الإشراف', sites: ['X'], due: 17 });
-  mk(40, { name: 'التقرير الشهري — مسجد Y', type: 'report', periodicity: 'monthly', clause: 'تقديم تقرير شهري عن أعمال الإشراف', sites: ['Y'], due: 19 });
+  mk(40, { name: 'التقرير الشهري — موقع X', type: 'report', periodicity: 'monthly', clause: 'تقديم تقرير شهري عن أعمال الإشراف', sites: ['X'], due: 17 });
+  mk(40, { name: 'التقرير الشهري — موقع Y', type: 'report', periodicity: 'monthly', clause: 'تقديم تقرير شهري عن أعمال الإشراف', sites: ['Y'], due: 19 });
   mk(40, { name: 'خطة الصيانة الوقائية السنوية', type: 'plan', clause: 'إعداد خطة صيانة وقائية معتمدة', sites: ALL, due: 15 });
 
   // overdue for approval, still under review
@@ -503,7 +503,7 @@ function seedDeliverables(at: (who: UserKey, daysAgo: number, hour?: number) => 
   act('supA', 27, lateApproval, 'start_review');
 
   // another pending overdue submission
-  mk(50, { name: 'التقرير الشهري — مسجد Z', type: 'report', periodicity: 'monthly', clause: 'تقديم تقرير شهري عن أعمال الإشراف', sites: ['Z'], due: 9 });
+  mk(50, { name: 'التقرير الشهري — موقع Z', type: 'report', periodicity: 'monthly', clause: 'تقديم تقرير شهري عن أعمال الإشراف', sites: ['Z'], due: 9 });
 
   // received (awaiting review)
   const r1 = mk(45, { name: 'خطة إدارة الحشود الموسمية', type: 'plan', clause: 'إعداد خطة إدارة الحشود', sites: ['Y', 'Z'], due: 20 });
@@ -560,7 +560,7 @@ function seedDeliverables(at: (who: UserKey, daysAgo: number, hour?: number) => 
   ap('خطة التعبئة والتجهيز', 'plan', -40, 60, 45, ALL);
   ap('الهيكل التنظيمي لفريق الطرف الثاني', 'plan', -35, 50, 38, ALL);
   ap('التقرير الشهري — سبتمبر', 'report', -20, 30, 22, ALL);
-  ap('تقرير الأداء الشهري — مسجد Y', 'report', -14, 28, 10, ['Y']); // approved after due → late
+  ap('تقرير الأداء الشهري — موقع Y', 'report', -14, 28, 10, ['Y']); // approved after due → late
 
   return { schedule, lateApproval, returned };
 }
@@ -695,7 +695,7 @@ function seedFacts(
   if (yVacancy) {
     const f6 = createFact(at('supA', 30, 9), {
       clause: FACT_CLAUSES[7],
-      description: 'وظيفة «مهندس كهربائي» في مسجد Y شاغرة، والمرشح البديل بانتظار الاعتماد.',
+      description: 'وظيفة «مهندس كهربائي» في موقع Y شاغرة، والمرشح البديل بانتظار الاعتماد.',
       start_date: day(-41),
       sites: ['Y'],
       evidence: [{ record_type: 'vacancy', record_id: yVacancy.id }],

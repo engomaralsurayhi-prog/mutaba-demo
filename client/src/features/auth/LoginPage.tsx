@@ -87,7 +87,7 @@ export function LoginPage() {
                     <span className="block font-medium">{u.name}</span>
                     <span className="block text-sm text-primary">{u.roleLabel}</span>
                     <span className="block text-xs text-muted">
-                      النطاق: {u.scope_sites.includes('*') ? 'كل المواقع' : u.scope_sites.map((s) => `مسجد ${s}`).join('، ')}
+                      النطاق: {u.scope_sites.includes('*') ? 'كل المواقع' : u.scope_sites.map((s) => `موقع ${s}`).join('، ')}
                       {u.is_demo ? ' · تجريبي' : ''}
                     </span>
                   </span>

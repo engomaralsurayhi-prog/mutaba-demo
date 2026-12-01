@@ -1,7 +1,7 @@
 # CLAUDE.md — منصة «متابعة»
 
 ## What this is
-A local, free, zero-account web platform for a supervising first party (الطرف الأول) — training demo with fictional data, representing no real organization — to track transactions, consultant deliverables, consultant team attendance/coverage, field observations and contractual facts across three sites ("مسجد X", "Y", "Z" — placeholder names, keep them as-is and make them editable in Admin).
+A local, free, zero-account web platform for a supervising first party (الطرف الأول) — training demo with fictional data, representing no real organization — to track transactions, consultant deliverables, consultant team attendance/coverage, field observations and contractual facts across three sites ("موقع X", "Y", "Z" — placeholder names, keep them as-is and make them editable in Admin).
 
 ## Source of truth (read before coding)
 1. `docs/التصور.md` — approved product concept (Arabic). Requirements, workflows, fields, roles, acceptance criteria (section 9). **Implement section 8 "النسخة الأولى" scope.**
@@ -29,7 +29,7 @@ A local, free, zero-account web platform for a supervising first party (الطر
 - Windows host, git-bash. Use cross-platform npm scripts.
 
 ## Seed data (realistic, clearly demo)
-- Sites: مسجد X، Y، Z. Departments: التشغيل، الصيانة، الجودة، السلامة، الحشود، تجربة الزائر.
+- Sites: موقع X، Y، Z. Departments: التشغيل، الصيانة، الجودة، السلامة، الحشود، تجربة الزائر.
 - Users: one per role (قيادي، مشرف الطرف الأول ×2 with different site scopes, منفذ، معتمد، مدير المنصة). Arabic names, marked تجريبي.
 - Job positions from the concept appendix A (مدير المشروع، مدير الموقع per site، engineers، specialists، technicians 3 shifts، loaded roles flagged "محمّلة"). Required counts are **unknown** — seed placeholder counts and show a visible "عدد افتراضي — للحسم" note.
 - ~25 employees, 60 days of attendance with a mix of statuses and sources, a few vacancies and pending justifications.

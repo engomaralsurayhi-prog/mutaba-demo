@@ -104,7 +104,7 @@ describe('my-work: scoped to the logged-in user', () => {
   });
 
   it('a site outside my scope yields nothing (never widened)', () => {
-    const ctx = ctxFor(db, 'supervisor.x'); // scope: مسجد X only
+    const ctx = ctxFor(db, 'supervisor.x'); // scope: موقع X only
     const w = myWork(ctx, { site: 'Y' });
     expect(w.chips.every((c) => c.count === 0)).toBe(true);
     expect(w.top).toEqual([]);
