@@ -128,3 +128,23 @@ export interface DashboardResponse {
   alerts: AlertItem[];
   alertsUnread: number;
 }
+
+/** «اسأل متابعة» — the rule-based assistant's answer. Every count equals the total of the list its link opens. */
+export interface AssistantItem {
+  ref: string;
+  title: string;
+  meta: string;
+  tone: 'danger' | 'warning' | 'neutral';
+  link: string;
+}
+export interface AssistantGroup {
+  title: string;
+  count: number;
+  link: string;
+  items: AssistantItem[];
+}
+export interface AssistantResponse {
+  answer: string;
+  groups: AssistantGroup[];
+  suggestions: string[];
+}

@@ -42,6 +42,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   session: 'جلسة',
   telegram_link: 'ربط تليجرام',
   telegram_prefs: 'إعدادات إشعارات تليجرام',
+  assistant: 'مساعد المنصة',
 };
 
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
@@ -70,6 +71,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   link: 'ربط',
   relink: 'إعادة ربط',
   unlink: 'إلغاء الربط',
+  ask: 'سؤال للمساعد',
 };
 
 export const TX_TYPES = ['incoming', 'outgoing', 'internal', 'task', 'meeting', 'decision'] as const;

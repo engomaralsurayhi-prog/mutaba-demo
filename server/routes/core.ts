@@ -29,6 +29,7 @@ import {
   userOptions,
 } from '../repositories/admin';
 import { MAX_UPLOAD_BYTES, attachmentForDownload, saveAttachment } from '../repositories/attachments';
+import { ask as askAssistant, SUGGESTIONS } from '../repositories/assistant';
 import { listAudit } from '../repositories/audit';
 import type { AuditRow } from '../repositories/common';
 import { computeAlerts, dashboard, markAlertsRead } from '../repositories/dashboard';
@@ -71,6 +72,16 @@ export function authRouter(db: DB, opts: { secureCookie: boolean }): Router {
 
 export function coreRouter(db: DB): Router {
   const r = Router();
+
+  /** «اسأل متابعة»: read-only, rule-based answers from the user's own scoped data. */
+  r.get('/assistant/suggestions', (_req, res) => {
+    res.json({ suggestions: SUGGESTIONS });
+  });
+  r.post('/assistant', (req, res) => {
+    const question = body(req).question;
+    if (typeof question !== 'string') throw badRequest('اكتب سؤالك', { field: 'question' });
+    res.json(askAssistant(ctxOf(db, req), question));
+  });
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
 
   r.get('/reference', (req, res) => {

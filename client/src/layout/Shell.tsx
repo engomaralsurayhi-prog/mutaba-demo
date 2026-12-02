@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { AssistantButton } from '../components/AssistantPanel';
 import {
   BarChart3,
   Bell,
@@ -328,6 +329,7 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
         ))}
       </Select>
       <div className="flex-1" />
+      <AssistantButton />
       {canTasks && (
         <button type="button" onClick={newTask} className="inline-flex h-10 items-center gap-2 rounded-md border border-primary bg-primary px-4 text-sm font-medium text-white transition-colors transition-quick hover:bg-primary-hover">
           <Plus className="size-4" aria-hidden /> مهمة جديدة
