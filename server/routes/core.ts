@@ -188,7 +188,7 @@ export function coreRouter(db: DB): Router {
   });
 
   /* ── attachments ── */
-  r.post('/attachments', upload.single('file'), (req, res) => {
+  r.post('/attachments', upload.single('file'), async (req, res) => {
     const ctx = ctxOf(db, req);
     const file = req.file;
     if (!file) throw badRequest('يلزم اختيار ملف');
@@ -199,7 +199,7 @@ export function coreRouter(db: DB): Router {
     const decoded = looksLatin1 ? Buffer.from(raw, 'latin1').toString('utf8') : raw;
     const filename = decoded.includes('�') ? raw : decoded;
     res.status(201).json(
-      saveAttachment(ctx, {
+      await saveAttachment(ctx, {
         recordType: String(b.record_type ?? ''),
         recordId: Number(b.record_id),
         stage: typeof b.stage === 'string' && b.stage ? b.stage : null,
@@ -217,7 +217,7 @@ export function coreRouter(db: DB): Router {
     // Type from the validated extension only; files are always downloaded, never rendered in the page.
     res.setHeader('Content-Type', a.mime);
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-    res.sendFile(a.path, { headers: { 'Content-Type': a.mime } });
+    res.send(a.data);
   });
 
   /* ── admin ── */

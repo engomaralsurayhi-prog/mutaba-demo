@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { can } from '../auth/session';
 import { writeAudit } from '../audit/audit';
 import { DATA_DIR, get, run } from '../db/connection';
 import { nowIso } from '../lib/dates';
-import { badRequest, forbidden, notFound } from '../lib/http';
+import { badRequest, forbidden, HttpError, notFound } from '../lib/http';
+import { scanUpload, type ScanResult } from '../security/scan';
+import { dataKey, decrypt, encrypt } from '../security/secrets';
 import { getEmployee, getJustification } from './attendance';
 import type { Ctx } from './common';
 import { getDeliverable } from './deliverables';
@@ -93,9 +95,10 @@ function canUpload(ctx: Ctx, recordType: string): boolean {
   return can(ctx.user, 'records.create') || can(ctx.user, 'records.update');
 }
 
-export function saveAttachment(
+export async function saveAttachment(
   ctx: Ctx,
   input: { recordType: string; recordId: number; stage: string | null; filename: string; mime: string | null; data: Buffer },
+  scan: (data: Buffer) => Promise<ScanResult> = scanUpload,
 ) {
   if (!(ATTACHABLE as readonly string[]).includes(input.recordType)) throw badRequest('نوع سجل غير مدعوم للمرفقات');
   const sites = parentSites(ctx, input.recordType, input.recordId);
@@ -106,34 +109,53 @@ export function saveAttachment(
   if (input.data.length > MAX_UPLOAD_BYTES) throw badRequest('حجم الملف يتجاوز 10 ميجابايت');
   // The content must match the extension: a renamed executable or HTML page is refused.
   if (!type.check(input.data)) throw badRequest('محتوى الملف لا يطابق امتداده');
+  // Malware scan (security review M2) — after the cheap checks, before anything touches the disk.
+  const result = await scan(input.data);
+  if (result.status === 'infected') {
+    writeAudit(ctx.db, ctx.user, { recordType: 'security', recordId: null, action: 'upload_blocked', after: { filename: input.filename, signature: result.signature, record: `${input.recordType}:${input.recordId}` }, sites, source: 'security' });
+    throw badRequest('الملف مرفوض: اكتُشفت فيه برمجية ضارة');
+  }
+  if (result.status === 'unavailable') throw new HttpError(503, 'فحص الملفات من البرمجيات الضارة غير متاح حالياً — لا يمكن رفع الملفات. أبلغ مدير المنصة');
   if (!existsSync(UPLOAD_DIR)) mkdirSync(UPLOAD_DIR, { recursive: true });
-  const stored = `${randomUUID()}${ext}`;
-  writeFileSync(resolve(UPLOAD_DIR, stored), input.data);
+  // Random name with no extension: nothing on disk reveals or executes as the original type.
+  const stored = randomUUID();
+  // Encrypted at rest with AES-256-GCM, bound to its stored name (security review H4).
+  writeFileSync(resolve(UPLOAD_DIR, stored), encrypt(dataKey('MUTABA_FILE_KEY'), input.data, stored));
   const { id } = run(
     ctx.db,
-    'INSERT INTO attachments (record_type, record_id, stage, filename, stored_name, mime, size, uploaded_by, uploaded_at) VALUES (?,?,?,?,?,?,?,?,?)',
-    [input.recordType, input.recordId, input.stage, input.filename, stored, type.mime, input.data.length, ctx.user.id, nowIso()],
+    'INSERT INTO attachments (record_type, record_id, stage, filename, stored_name, mime, size, uploaded_by, uploaded_at, encrypted, scan_status) VALUES (?,?,?,?,?,?,?,?,?,1,?)',
+    [input.recordType, input.recordId, input.stage, input.filename, stored, type.mime, input.data.length, ctx.user.id, nowIso(), result.status],
   );
   writeAudit(ctx.db, ctx.user, {
     recordType: input.recordType,
     recordId: input.recordId,
     action: 'upload',
-    after: { filename: input.filename, size: input.data.length, stage: input.stage },
+    after: { filename: input.filename, size: input.data.length, stage: input.stage, scan: result.status },
     sites,
     source: 'attachment',
   });
   return { id, filename: input.filename, size: input.data.length };
 }
 
-export function attachmentForDownload(ctx: Ctx, id: number): { path: string; filename: string; mime: string } {
-  const a = get<{ record_type: string; record_id: number; filename: string; stored_name: string; mime: string | null }>(
+export function attachmentForDownload(ctx: Ctx, id: number): { data: Buffer; filename: string; mime: string } {
+  const a = get<{ record_type: string; record_id: number; filename: string; stored_name: string; encrypted: number }>(
     ctx.db,
-    'SELECT record_type, record_id, filename, stored_name, mime FROM attachments WHERE id = ?',
+    'SELECT record_type, record_id, filename, stored_name, encrypted FROM attachments WHERE id = ?',
     [id],
   );
   if (!a) throw notFound();
   parentSites(ctx, a.record_type, a.record_id); // scope check (404 when out of scope)
   const path = resolve(UPLOAD_DIR, a.stored_name);
-  if (!path.startsWith(UPLOAD_DIR) || !existsSync(path)) throw notFound();
-  return { path, filename: a.filename, mime: mimeForName(a.stored_name) };
+  if (!path.startsWith(UPLOAD_DIR + '/') && !path.startsWith(UPLOAD_DIR + '\\')) throw notFound();
+  if (!existsSync(path)) throw notFound();
+  const raw = readFileSync(path);
+  let data: Buffer;
+  try {
+    data = a.encrypted ? decrypt(dataKey('MUTABA_FILE_KEY'), raw, a.stored_name) : raw;
+  } catch {
+    // Wrong key or tampered file: never serve it.
+    throw new HttpError(500, 'تعذر فك تشفير الملف');
+  }
+  // Type from the original name's validated extension (legacy rows kept the extension on the stored name).
+  return { data, filename: a.filename, mime: mimeForName(a.filename) };
 }

@@ -55,8 +55,14 @@ declare global {
 }
 
 /** Secret used to sign the session cookie. Persisted under data/ so restarts keep sessions. */
+function missingKey(name: string): never {
+  throw new Error(`${name} is required in production mode`);
+}
+
 export function sessionSecret(): string {
   if (process.env.MUTABA_SECRET) return process.env.MUTABA_SECRET;
+  // In production, keys come only from the secrets vault through the environment — never from a file on disk.
+  if (authMode() === 'production') throw new Error('MUTABA_SECRET is required in production mode');
   const file = resolve(DATA_DIR, '.session-secret');
   if (existsSync(file)) return readFileSync(file, 'utf8').trim();
   mkdirSync(DATA_DIR, { recursive: true });
@@ -225,7 +231,7 @@ export function normalizeNationalId(v: unknown): string | null {
  * Keep the key in the secrets vault: changing it orphans every stored mapping.
  */
 export function nationalIdHash(nationalId: string): string {
-  const key = process.env.MUTABA_NID_KEY || sessionSecret();
+  const key = process.env.MUTABA_NID_KEY || (authMode() === 'production' ? missingKey('MUTABA_NID_KEY') : sessionSecret());
   return createHmac('sha256', key).update(`nid:${nationalId}`).digest('hex');
 }
 

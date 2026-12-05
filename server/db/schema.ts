@@ -388,6 +388,11 @@ const MIGRATIONS: string[] = [
   ALTER TABLE users ADD COLUMN national_id_last4 TEXT;
   CREATE UNIQUE INDEX ux_users_national_id ON users(national_id_hash) WHERE national_id_hash IS NOT NULL;
   `,
+  /* 004 — protection of stored files (security review H4, M2) */ `
+  -- encrypted: 1 = AES-256-GCM on disk. scan_status: clean | skipped (no scanner, demo only).
+  ALTER TABLE attachments ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE attachments ADD COLUMN scan_status TEXT;
+  `,
 ];
 
 export function migrate(db: DatabaseSync): void {

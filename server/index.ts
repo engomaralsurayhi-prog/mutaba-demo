@@ -4,6 +4,8 @@ import { createApp } from './app';
 import { authMode } from './auth/session';
 import { DEFAULT_DB_PATH, openDb, scalar } from './db/connection';
 import { seed } from './db/seed';
+import { scannerConfigured } from './security/scan';
+import { missingProductionSecrets } from './security/secrets';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -17,6 +19,16 @@ if (existsSync(resolve(process.cwd(), '.env'))) process.loadEnvFile(resolve(proc
 const port = Number(arg('port') ?? process.env.PORT ?? 3001);
 const serveStatic = arg('static') === 'true';
 const staticDir = resolve(process.cwd(), 'dist', 'client');
+
+// Production: refuse to start without the keys from the secrets vault (security review H4). Names only, never values.
+if (authMode() === 'production') {
+  const missing = missingProductionSecrets();
+  if (missing.length) {
+    console.error(`لا يمكن التشغيل في وضع الإنتاج: المفاتيح التالية غير موجودة أو أقصر من 32 حرفاً: ${missing.join('، ')}`);
+    process.exit(1);
+  }
+  if (!scannerConfigured()) console.warn('تنبيه: لم يُضبط فحص الملفات (MUTABA_CLAMAV_HOST) — سيُرفض رفع المرفقات حتى يُضبط.');
+}
 
 const db = openDb(DEFAULT_DB_PATH);
 if (scalar(db, 'SELECT COUNT(*) FROM users') === 0) {
