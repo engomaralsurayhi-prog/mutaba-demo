@@ -16,7 +16,7 @@ import { Button, Card, ErrorState, KeyValue, LoadingRegion, PageHeader, Skeleton
 import { apiGet, apiSend } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { fmtDate, fmtDateTime } from '../../lib/format';
-import { useReference } from '../../lib/reference';
+import { unitField, useReference } from '../../lib/reference';
 import { OBS_STATUS_TONE } from '../../lib/tones';
 import { KPI_LABELS, buildChips, useList } from '../../lib/useList';
 
@@ -26,6 +26,7 @@ interface ObsRow {
   type: ObsType;
   site_id: string;
   site_name: string;
+  org_unit_name: string | null;
   location_detail: string | null;
   department_name: string | null;
   severity: ObsSeverity;
@@ -88,7 +89,7 @@ function ObsDue({ r }: { r: ObsRow }) {
 export function ObservationsPage() {
   const list = useList<ObsRow>('/observations');
   const ref = useReference();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const [action, setAction] = useState<ActionSpec | null>(null);
   const p = list.params;
 
@@ -150,8 +151,9 @@ export function ObservationsPage() {
       fields: [
         { name: 'type', label: 'النوع', type: 'select', required: true, options: opts(OBS_TYPE_LABELS) },
         { name: 'site_id', label: 'الموقع', type: 'select', required: true, options: (ref.data?.sites ?? []).filter((s) => s.allowed).map((s) => ({ value: s.id, label: s.name })), defaultValue: p.site ?? '' },
+        unitField(ref.data, user, p.unit),
         { name: 'location_detail', label: 'الموقع التفصيلي', type: 'text' },
-        { name: 'department_id', label: 'الإدارة', type: 'select', options: (ref.data?.departments ?? []).map((d) => ({ value: String(d.id), label: d.name })) },
+        { name: 'department_id', label: 'المجال', type: 'select', options: (ref.data?.departments ?? []).map((d) => ({ value: String(d.id), label: d.name })) },
         { name: 'severity', label: 'الأهمية', type: 'select', required: true, options: opts(OBS_SEVERITY_LABELS) },
         { name: 'description', label: 'الوصف', type: 'textarea', required: true },
         { name: 'responsible_party', label: 'الجهة المسؤولة', type: 'text', required: true, defaultValue: 'الطرف الثاني — مدير الموقع' },
@@ -420,6 +422,7 @@ function ObservationDrawer({ id, onClose, onAction }: { id: number; onClose: () 
                 dueChip={r.status !== 'closed' ? <ObsDue r={r} /> : null}
                 nextStep={r.status === 'closed' ? null : r.next_step}
                 site={`${r.site_name}${r.location_detail ? ` — ${r.location_detail}` : ''}`}
+                unit={r.org_unit_name}
                 extra={<KeyValue label="المتابع من الطرف الأول">{r.follow_up_name}</KeyValue>}
               />
             </div>

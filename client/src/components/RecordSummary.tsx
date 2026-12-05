@@ -12,6 +12,7 @@ export function RecordSummary({
   nextStep,
   nextParty,
   site,
+  unit,
   open,
   extra,
 }: {
@@ -22,6 +23,8 @@ export function RecordSummary({
   nextStep: ReactNode;
   nextParty?: ReactNode;
   site: ReactNode;
+  /** Owning org unit. */
+  unit?: ReactNode;
   open: boolean;
   extra?: ReactNode;
 }) {
@@ -44,6 +47,7 @@ export function RecordSummary({
         </KeyValue>
         <KeyValue label="الخطوة التالية">{nextStep || <span className={open ? 'text-warning' : 'text-muted'}>{open ? 'غير محددة' : '—'}</span>}</KeyValue>
         <KeyValue label="الموقع">{site}</KeyValue>
+        {unit && <KeyValue label="الوحدة التنظيمية">{unit}</KeyValue>}
         {nextParty && <KeyValue label="الجهة المطلوب منها الإجراء التالي">{nextParty}</KeyValue>}
         {extra}
       </dl>

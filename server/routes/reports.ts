@@ -121,7 +121,7 @@ function obsSection(ctx: Ctx, lq: ListQuery, title: string): Section {
 }
 
 function buildReport(ctx: Ctx, key: string, base: ListQuery): { title: string; sections: Section[] } {
-  const q = (o: Partial<ListQuery>) => makeListQuery(ctx.today, { site: base.site, period: base.period, range: base.range, ...o });
+  const q = (o: Partial<ListQuery>) => makeListQuery(ctx.today, { site: base.site, unit: base.unit, period: base.period, range: base.range, ...o });
   switch (key) {
     case 'daily': {
       const sections: Section[] = [];
@@ -178,7 +178,7 @@ function buildReport(ctx: Ctx, key: string, base: ListQuery): { title: string; s
         ],
       };
     case 'monthly': {
-      const d = dashboard(ctx, { site: base.site, period: base.period === 'all' ? 'this_month' : base.period });
+      const d = dashboard(ctx, { site: base.site, unit: base.unit, period: base.period === 'all' ? 'this_month' : base.period });
       const sections: Section[] = d.groups.map((g) => ({
         title: g.title,
         total: g.kpis.length,
@@ -295,7 +295,7 @@ export function reportsRouter(db: DB): Router {
     const key = String(req.params.key);
     const rep = buildReport(ctx, key, lq);
     if (lq.format === 'csv') return sendReportCsv(res, ctx, lq, key, rep);
-    res.json({ key, ...rep, generatedAt: new Date().toISOString(), site: lq.site ?? null, period: lq.period, range: lq.range });
+    res.json({ key, ...rep, generatedAt: new Date().toISOString(), site: lq.site ?? null, unit: lq.unit ?? null, period: lq.period, range: lq.range });
   });
   return r;
 }

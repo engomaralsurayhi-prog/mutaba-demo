@@ -74,7 +74,7 @@ export function AttendancePage() {
     tab === 'daily'
       ? csvUrl('/attendance', listParams)
       : tab === 'coverage'
-        ? csvUrl('/coverage', { site: params.site })
+        ? csvUrl('/coverage', { site: params.site, unit: params.unit })
         : tab === 'justifications'
           ? csvUrl('/justifications', listParams)
           : csvUrl('/employees', listParams);

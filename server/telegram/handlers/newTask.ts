@@ -2,7 +2,7 @@ import { PRIORITIES, PRIORITY_LABELS, type Priority } from '../../../shared/doma
 import { can } from '../../auth/session';
 import { all } from '../../db/connection';
 import { addDays } from '../../lib/dates';
-import type { Ctx } from '../../repositories/common';
+import { resolveOrgUnit, type Ctx } from '../../repositories/common';
 import { createTransaction } from '../../repositories/transactions';
 import { formatDate, parseDate, TEXT } from '../format';
 import { cancelRow, cb, inline } from '../keyboards';
@@ -56,8 +56,9 @@ async function askSite(deps: TelegramDeps, ctx: Ctx, chatId: string) {
   await deps.transport.send(chatId, TEXT.askSite, inline([...sites.map((s) => [cb(s.name, `nw:site:${s.id}`)]), cancelRow()]));
 }
 
-function ownerMarkup(deps: TelegramDeps, siteId: string, page: number) {
-  const people = assigneesForSite(deps.db, siteId);
+/** The task will belong to the creator's own unit, so only people who can see that unit are offered. */
+function ownerMarkup(deps: TelegramDeps, ctx: Ctx, siteId: string, page: number) {
+  const people = assigneesForSite(deps.db, siteId, null, null, resolveOrgUnit(ctx, null));
   const pages = Math.max(1, Math.ceil(people.length / OWNER_PAGE));
   const slice = people.slice((page - 1) * OWNER_PAGE, page * OWNER_PAGE);
   const pager = [
@@ -150,7 +151,7 @@ export async function handleNewCallback(deps: TelegramDeps, ctx: Ctx, chatId: st
     if (d.step !== 'site') return TEXT.expired;
     const site = all<{ id: string; name: string }>(deps.db, 'SELECT id, name FROM sites WHERE id = ?', [value ?? ''])[0];
     if (!site || !ctx.scope.allowsSite(site.id)) return 'الموقع خارج نطاقك.';
-    const { count, markup } = ownerMarkup(deps, site.id, 1);
+    const { count, markup } = ownerMarkup(deps, ctx, site.id, 1);
     if (!count) return TEXT.noOwners;
     d.site_id = site.id;
     d.site_name = site.name;
@@ -162,13 +163,13 @@ export async function handleNewCallback(deps: TelegramDeps, ctx: Ctx, chatId: st
 
   if (kind === 'ownpg') {
     if (d.step !== 'owner' || !d.site_id) return TEXT.expired;
-    await deps.transport.edit(chatId, messageId, `الموقع: ${d.site_name}\n\n${TEXT.askOwner}`, ownerMarkup(deps, d.site_id, Math.max(1, Number(value) || 1)).markup);
+    await deps.transport.edit(chatId, messageId, `الموقع: ${d.site_name}\n\n${TEXT.askOwner}`, ownerMarkup(deps, ctx, d.site_id, Math.max(1, Number(value) || 1)).markup);
     return undefined;
   }
 
   if (kind === 'own') {
     if (d.step !== 'owner' || !d.site_id) return TEXT.expired;
-    const person = assigneesForSite(deps.db, d.site_id).find((u) => u.id === Number(value));
+    const person = assigneesForSite(deps.db, d.site_id, null, null, resolveOrgUnit(ctx, null)).find((u) => u.id === Number(value));
     if (!person) return 'المستخدم المختار غير متاح لهذا الموقع.';
     d.owner_id = person.id;
     d.owner_name = person.name;

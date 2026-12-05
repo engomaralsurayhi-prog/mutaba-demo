@@ -16,7 +16,7 @@ import { Button, Card, ErrorState, KeyValue, LoadingRegion, PageHeader, Skeleton
 import { apiGet, apiSend } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { fmtDate, fmtDateTime, todayIso } from '../../lib/format';
-import { useReference } from '../../lib/reference';
+import { unitField, useReference } from '../../lib/reference';
 import { DL_STAGE_TONE } from '../../lib/tones';
 import { KPI_LABELS, buildChips, useList } from '../../lib/useList';
 
@@ -45,6 +45,7 @@ export interface DlRow {
   approval_decision: string | null;
   site_ids: string;
   site_names: string;
+  org_unit_name: string | null;
   is_overdue: number;
   overdue_kind: 'submission' | 'approval' | null;
   overdue_days: number | null;
@@ -172,6 +173,7 @@ export function DeliverablesPage() {
         { name: 'periodicity', label: 'الدورية', type: 'select', required: true, options: opts(PERIODICITY_LABELS), defaultValue: 'once' },
         { name: 'clause_ref', label: 'مرجع بند العقد (نص البند)', type: 'textarea' },
         { name: 'sites', label: 'المواقع المعنية', type: 'multisite', required: true },
+        unitField(ref.data, user, p.unit),
         { name: 'submitter_name', label: 'مسؤول التقديم (الطرف الثاني)', type: 'text' },
         { name: 'reviewer_id', label: 'المراجع (الطرف الأول)', type: 'user', required: true, roles: ['supervisor', 'approver'] },
         { name: 'approver_id', label: 'المعتمد (الطرف الأول)', type: 'user', required: true, roles: ['approver'] },
@@ -457,6 +459,7 @@ function DeliverableDrawer({ id, onClose, onAction }: { id: number; onClose: () 
                 nextStep={r.stage === 'approved' ? null : r.next_step}
                 nextParty={r.stage === 'approved' ? null : r.next_party_name}
                 site={r.site_names}
+                unit={r.org_unit_name}
               />
             </div>
           </DrawerSection>

@@ -28,16 +28,43 @@ function rng(seed: number) {
   };
 }
 
-type UserKey = 'leader' | 'supA' | 'supB' | 'exec' | 'appr' | 'admin';
+type UserKey = 'leader' | 'supA' | 'supB' | 'exec' | 'appr' | 'admin' | 'supQ';
 
-const USERS: { key: UserKey; name: string; username: string; role: Role; title: string; sites: string[]; types: string[] }[] = [
-  { key: 'leader', name: 'م. عبدالله بن سعد الحربي', username: 'leader.demo', role: 'leader', title: 'وكيل الهيئة للتشغيل — حساب تجريبي', sites: ['*'], types: ['*'] },
-  { key: 'supA', name: 'م. خالد بن فهد العتيبي', username: 'supervisor.all', role: 'supervisor', title: 'مشرف الطرف الأول — كل المواقع — حساب تجريبي', sites: ['*'], types: ['*'] },
-  { key: 'supB', name: 'أ. نورة بنت محمد القحطاني', username: 'supervisor.x', role: 'supervisor', title: 'مشرفة الطرف الأول — موقع X فقط — حساب تجريبي', sites: ['X'], types: ['*'] },
-  { key: 'exec', name: 'أ. فيصل بن ناصر الدوسري', username: 'executor.demo', role: 'executor', title: 'مسؤول إجراء — حساب تجريبي', sites: ['X', 'Y'], types: ['transaction', 'observation'] },
-  { key: 'appr', name: 'د. سلمان بن عبدالرحمن الشهري', username: 'approver.demo', role: 'approver', title: 'ممثل الطرف الأول المخول بالاعتماد — حساب تجريبي', sites: ['*'], types: ['*'] },
-  { key: 'admin', name: 'أ. ريم بنت أحمد الزهراني', username: 'admin.demo', role: 'admin', title: 'مدير المنصة — حساب تجريبي', sites: ['*'], types: ['*'] },
+const USERS: { key: UserKey; name: string; username: string; role: Role; title: string; sites: string[]; types: string[]; unit: UnitKey; units?: UnitKey[] }[] = [
+  { key: 'leader', name: 'م. عبدالله بن سعد الحربي', username: 'leader.demo', role: 'leader', title: 'وكيل الهيئة للتشغيل — حساب تجريبي', sites: ['*'], types: ['*'], unit: 'root' },
+  { key: 'supA', name: 'م. خالد بن فهد العتيبي', username: 'supervisor.all', role: 'supervisor', title: 'مشرف الطرف الأول — كل المواقع — حساب تجريبي', sites: ['*'], types: ['*'], unit: 'planning' },
+  { key: 'supB', name: 'أ. نورة بنت محمد القحطاني', username: 'supervisor.x', role: 'supervisor', title: 'مشرفة الطرف الأول — موقع X فقط — حساب تجريبي', sites: ['X'], types: ['*'], unit: 'planning' },
+  { key: 'exec', name: 'أ. فيصل بن ناصر الدوسري', username: 'executor.demo', role: 'executor', title: 'مسؤول إجراء — حساب تجريبي', sites: ['X', 'Y'], types: ['transaction', 'observation'], unit: 'planning' },
+  { key: 'appr', name: 'د. سلمان بن عبدالرحمن الشهري', username: 'approver.demo', role: 'approver', title: 'ممثل الطرف الأول المخول بالاعتماد — حساب تجريبي', sites: ['*'], types: ['*'], unit: 'planning' },
+  { key: 'admin', name: 'أ. ريم بنت أحمد الزهراني', username: 'admin.demo', role: 'admin', title: 'مدير المنصة — حساب تجريبي', sites: ['*'], types: ['*'], unit: 'root' },
+  { key: 'supQ', name: 'أ. هند بنت سالم المطيري', username: 'supervisor.quality', role: 'supervisor', title: 'مشرفة قسم الجودة وخدمات المستفيدين — حساب تجريبي', sites: ['*'], types: ['*'], unit: 'quality', units: ['quality'] },
 ];
+
+/**
+ * Demo organisation chart (names are editable in Admin; site administrations use the placeholder site names).
+ * Keys let the seed refer to units; ids are assigned by the database.
+ */
+type UnitKey = 'root' | 'opsOffice' | 'partnerships' | 'support' | 'contracts' | 'planning' | 'quality' | 'hajj' | 'siteX' | 'siteXom' | 'siteXcrowd' | 'siteY' | 'siteYom' | 'siteYcrowd' | 'siteZ' | 'siteZom' | 'siteZcrowd';
+const UNITS: { key: UnitKey; parent: UnitKey | null; name: string; kind: 'general' | 'office' | 'administration' | 'section'; site?: string }[] = [
+  { key: 'opsOffice', parent: 'root', name: 'مكتب إدارة التشغيل والصيانة', kind: 'office' },
+  { key: 'partnerships', parent: 'root', name: 'مكتب الشراكات والمبادرات', kind: 'office' },
+  { key: 'support', parent: 'root', name: 'إدارة الدعم التشغيلي', kind: 'administration' },
+  { key: 'contracts', parent: 'support', name: 'قسم العقود', kind: 'section' },
+  { key: 'planning', parent: 'support', name: 'قسم التخطيط التشغيلي والدعم الفني', kind: 'section' },
+  { key: 'quality', parent: 'support', name: 'قسم الجودة وخدمات المستفيدين', kind: 'section' },
+  { key: 'hajj', parent: 'support', name: 'قسم أعمال الحج والعمرة', kind: 'section' },
+  { key: 'siteX', parent: 'root', name: 'إدارة موقع X', kind: 'administration', site: 'X' },
+  { key: 'siteXom', parent: 'siteX', name: 'قسم التشغيل والصيانة', kind: 'section', site: 'X' },
+  { key: 'siteXcrowd', parent: 'siteX', name: 'قسم إدارة الحشود', kind: 'section', site: 'X' },
+  { key: 'siteY', parent: 'root', name: 'إدارة موقع Y', kind: 'administration', site: 'Y' },
+  { key: 'siteYom', parent: 'siteY', name: 'قسم التشغيل والصيانة', kind: 'section', site: 'Y' },
+  { key: 'siteYcrowd', parent: 'siteY', name: 'قسم إدارة الحشود', kind: 'section', site: 'Y' },
+  { key: 'siteZ', parent: 'root', name: 'إدارة موقع Z', kind: 'administration', site: 'Z' },
+  { key: 'siteZom', parent: 'siteZ', name: 'قسم التشغيل والصيانة', kind: 'section', site: 'Z' },
+  { key: 'siteZcrowd', parent: 'siteZ', name: 'قسم إدارة الحشود', kind: 'section', site: 'Z' },
+];
+/** Filled by seed(): unit key → id. */
+const U = {} as Record<UnitKey, number>;
 
 const DEPARTMENTS = ['التشغيل', 'الصيانة', 'الجودة', 'السلامة', 'الحشود', 'تجربة الزائر'];
 const D = { ops: 1, maint: 2, quality: 3, safety: 4, crowd: 5, visitor: 6 } as const;
@@ -61,12 +88,16 @@ export function seed(db: DB): void {
       /* ── reference data ── */
       run(db, `INSERT INTO sites (id, name, sort) VALUES ('X','موقع X',1), ('Y','موقع Y',2), ('Z','موقع Z',3)`);
       DEPARTMENTS.forEach((n, i) => run(db, 'INSERT INTO departments (id, name) VALUES (?,?)', [i + 1, n]));
+      U.root = get<{ id: number }>(db, "SELECT id FROM org_units WHERE code = 'root'")!.id;
+      UNITS.forEach((u, i) => {
+        U[u.key] = run(db, 'INSERT INTO org_units (parent_id, code, name, kind, site_id, sort) VALUES (?,?,?,?,?,?)', [U[u.parent!], u.key, u.name, u.kind, u.site ?? null, i + 1]).id;
+      });
       for (const u of USERS) {
         const { id } = run(
           db,
-          `INSERT INTO users (name, username, role, title, active, is_demo, scope_sites, scope_departments, scope_record_types, created_at)
-           VALUES (?,?,?,?,1,1,?,?,?,?)`,
-          [u.name, u.username, u.role, u.title, JSON.stringify(u.sites), '["*"]', JSON.stringify(u.types), `${day(-90)} 08:00:00`],
+          `INSERT INTO users (name, username, role, title, active, is_demo, scope_sites, scope_departments, scope_record_types, scope_units, org_unit_id, created_at)
+           VALUES (?,?,?,?,1,1,?,?,?,?,?,?)`,
+          [u.name, u.username, u.role, u.title, JSON.stringify(u.sites), '["*"]', JSON.stringify(u.types), JSON.stringify(u.units ? u.units.map((k) => String(U[k])) : ['*']), U[u.unit], `${day(-90)} 08:00:00`],
         );
         ids[u.key] = id;
       }
@@ -157,8 +188,9 @@ function seedStaffAndAttendance(
   for (const p of positions) {
     const { id: posId } = run(
       db,
-      'INSERT INTO positions (title, category, site_id, required_count, count_confirmed, is_key, is_loaded, shift_note) VALUES (?,?,?,?,0,?,?,?)',
-      [p.title, p.category, p.site, p.required, p.key ? 1 : 0, p.loaded ? 1 : 0, p.shift ?? null],
+      // The consultant team belongs to the contract, supervised by the planning section.
+      'INSERT INTO positions (title, category, site_id, required_count, count_confirmed, is_key, is_loaded, shift_note, org_unit_id) VALUES (?,?,?,?,0,?,?,?,?)',
+      [p.title, p.category, p.site, p.required, p.key ? 1 : 0, p.loaded ? 1 : 0, p.shift ?? null, U.planning],
     );
     let vIdx = 0;
     for (const slot of p.slots) {
@@ -333,6 +365,8 @@ interface TxSpec {
   nextPartyName?: string;
   nextStep?: string;
   outcome?: string;
+  /** Owning unit when not the creator's own (the contract's planning section). */
+  unit?: UnitKey;
 }
 
 function seedTransactions(at: (who: UserKey, daysAgo: number, hour?: number) => Ctx, day: (o: number) => string, ids: Record<UserKey, number>) {
@@ -340,19 +374,19 @@ function seedTransactions(at: (who: UserKey, daysAgo: number, hour?: number) => 
     { ago: 34, due: -12, type: 'incoming', site: 'X', dept: D.maint, subject: 'خطاب الطرف الثاني بشأن تأخر توريد قطع غيار مضخات التكييف', related: 'الطرف الثاني', owner: 'supA', priority: 'high', end: 'awaiting_reply', nextParty: 'second_party', nextPartyName: 'الطرف الثاني — مدير المشروع', nextStep: 'استلام خطة التوريد البديلة' },
     { ago: 28, due: -6, type: 'outgoing', site: 'Y', dept: D.safety, subject: 'إشعار الطرف الثاني بملاحظات السلامة في مخارج الطوارئ', related: 'الطرف الثاني', owner: 'supA', priority: 'urgent', end: 'awaiting_reply', nextParty: 'second_party', nextPartyName: 'الطرف الثاني', nextStep: 'رد الطرف الثاني بخطة المعالجة' },
     { ago: 21, due: -3, type: 'internal', site: 'X', dept: D.ops, subject: 'مراجعة جداول تشغيل الإنارة الخارجية', owner: 'exec', priority: 'medium', end: 'assigned', nextStep: 'إعداد مقترح الجدول المعدل' },
-    { ago: 19, due: -1, type: 'task', site: 'Z', dept: D.crowd, subject: 'تحديث خطة إدارة الحشود لصلاة الجمعة', owner: 'supA', priority: 'high', end: 'under_review', nextStep: 'اعتماد الخطة المحدثة داخلياً' },
+    { ago: 19, due: -1, type: 'task', site: 'Z', dept: D.crowd, unit: 'siteZcrowd', subject: 'تحديث خطة إدارة الحشود لصلاة الجمعة', owner: 'supA', priority: 'high', end: 'under_review', nextStep: 'اعتماد الخطة المحدثة داخلياً' },
     { ago: 16, due: 4, type: 'incoming', site: 'Y', dept: D.quality, subject: 'تقرير الطرف الثاني عن نتائج فحص جودة المياه', related: 'الطرف الثاني', owner: 'appr', priority: 'medium', end: 'awaiting_reply', nextParty: 'first_party', nextPartyName: 'المعتمد', nextStep: 'إبداء الرأي على نتائج الفحص' },
-    { ago: 14, due: 6, type: 'task', site: 'X', dept: D.visitor, subject: 'رصد ملاحظات الزوار حول دورات المياه', owner: 'exec', priority: 'medium', end: 'assigned', nextStep: 'جمع البيانات الأسبوعية' },
+    { ago: 14, due: 6, type: 'task', site: 'X', dept: D.visitor, unit: 'quality', subject: 'رصد ملاحظات الزوار حول دورات المياه', owner: 'exec', priority: 'medium', end: 'assigned', nextStep: 'جمع البيانات الأسبوعية' },
     { ago: 12, due: 2, type: 'outgoing', site: 'Z', dept: D.maint, subject: 'طلب جدول الصيانة الوقائية للمولدات الاحتياطية', related: 'الطرف الثاني', owner: 'supA', priority: 'high', end: 'awaiting_reply', nextParty: 'second_party', nextPartyName: 'الطرف الثاني', nextStep: 'استلام الجدول' },
-    { ago: 10, due: 12, type: 'internal', site: 'Y', dept: D.ops, subject: 'تنسيق مواعيد دخول فرق النظافة مع إدارة الموقع', owner: 'supA', priority: 'low', end: 'assigned', nextStep: 'عقد اجتماع تنسيقي' },
+    { ago: 10, due: 12, type: 'internal', site: 'Y', dept: D.ops, unit: 'siteYom', subject: 'تنسيق مواعيد دخول فرق النظافة مع إدارة الموقع', owner: 'supA', priority: 'low', end: 'assigned', nextStep: 'عقد اجتماع تنسيقي' },
     { ago: 9, due: 9, type: 'incoming', site: 'X', dept: D.safety, subject: 'إفادة الدفاع المدني بموعد زيارة التفتيش الدورية', related: 'المديرية العامة للدفاع المدني', owner: 'supB', priority: 'high', end: 'under_review', nextStep: 'تجهيز ملف السلامة للزيارة' },
     { ago: 8, due: 5, type: 'task', site: 'X', dept: D.maint, subject: 'التحقق من إصلاح تسريب سقف المصلى الشمالي', owner: 'supB', priority: 'urgent', end: 'assigned', nextStep: 'زيارة ميدانية للتحقق' },
     { ago: 6, due: 15, type: 'incoming', site: 'Z', dept: D.visitor, subject: 'مقترح الطرف الثاني لتحسين اللوحات الإرشادية', related: 'الطرف الثاني', end: 'new' },
-    { ago: 4, due: 20, type: 'internal', site: 'Y', dept: D.quality, subject: 'إعداد قائمة تحقق شهرية لجودة الخدمات', end: 'new' },
-    { ago: 3, due: 10, type: 'decision', site: 'X', dept: D.ops, subject: 'قرار بشأن تمديد ساعات تشغيل المواقف في رمضان', owner: 'leader', priority: 'high', end: 'awaiting_reply', nextParty: 'first_party', nextPartyName: 'القيادة', nextStep: 'اتخاذ القرار' },
+    { ago: 4, due: 20, type: 'internal', site: 'Y', dept: D.quality, unit: 'quality', subject: 'إعداد قائمة تحقق شهرية لجودة الخدمات', end: 'new' },
+    { ago: 3, due: 10, type: 'decision', site: 'X', dept: D.ops, unit: 'siteX', subject: 'قرار بشأن تمديد ساعات تشغيل المواقف في رمضان', owner: 'leader', priority: 'high', end: 'awaiting_reply', nextParty: 'first_party', nextPartyName: 'القيادة', nextStep: 'اتخاذ القرار' },
     { ago: 20, due: -8, type: 'decision', site: 'Y', dept: D.safety, subject: 'قرار بشأن إغلاق المدخل الشرقي مؤقتاً للصيانة', owner: 'appr', priority: 'urgent', end: 'awaiting_reply', nextParty: 'first_party', nextPartyName: 'المعتمد', nextStep: 'اعتماد قرار الإغلاق المؤقت' },
     { ago: 2, due: 7, type: 'outgoing', site: 'X', dept: D.crowd, subject: 'تعميم ضوابط الممرات الآمنة على فريق الطرف الثاني', related: 'الطرف الثاني', owner: 'supB', priority: 'medium', end: 'assigned', nextStep: 'إرسال التعميم' },
-    { ago: 1, due: 3, type: 'task', site: 'Y', dept: D.maint, subject: 'متابعة بلاغ تعطل مصعد ذوي الإعاقة', owner: 'exec', priority: 'urgent', end: 'assigned', nextStep: 'التواصل مع فني الطرف الثاني' },
+    { ago: 1, due: 3, type: 'task', site: 'Y', dept: D.maint, unit: 'siteYom', subject: 'متابعة بلاغ تعطل مصعد ذوي الإعاقة', owner: 'exec', priority: 'urgent', end: 'assigned', nextStep: 'التواصل مع فني الطرف الثاني' },
     { ago: 0, due: 14, type: 'incoming', site: 'Z', dept: D.ops, subject: 'طلب الطرف الثاني اعتماد مورد جديد لمواد التنظيف', related: 'الطرف الثاني', end: 'new' },
     // completed
     { ago: 50, due: -40, type: 'incoming', site: 'X', dept: D.ops, subject: 'خطاب الطرف الثاني بتسمية مدير المشروع', related: 'الطرف الثاني', owner: 'supA', end: 'completed', outcome: 'تم الاطلاع وإحالة السيرة الذاتية للاعتماد' },
@@ -360,9 +394,9 @@ function seedTransactions(at: (who: UserKey, daysAgo: number, hour?: number) => 
     { ago: 40, due: -25, type: 'task', site: 'Y', dept: D.safety, subject: 'جولة تفقدية على طفايات الحريق', owner: 'exec', end: 'completed', outcome: 'تم التحقق من صلاحية جميع الطفايات' },
     { ago: 38, due: -20, type: 'internal', site: 'X', dept: D.maint, subject: 'مراجعة عقد صيانة أنظمة الصوت', owner: 'supB', end: 'completed', outcome: 'رُفعت الملاحظات للإدارة القانونية' },
     { ago: 30, due: -15, type: 'incoming', site: 'Y', dept: D.crowd, subject: 'تقرير الطرف الثاني عن كثافة الزوار في المناسبة', related: 'الطرف الثاني', owner: 'supA', end: 'completed', outcome: 'تم الاطلاع وأرشفة التقرير' },
-    { ago: 26, due: -10, type: 'task', site: 'Z', dept: D.visitor, subject: 'تحليل استبانة رضا الزوار للربع الثالث', owner: 'supA', end: 'completed', outcome: 'أُعد ملخص النتائج' },
+    { ago: 26, due: -10, type: 'task', site: 'Z', dept: D.visitor, unit: 'quality', subject: 'تحليل استبانة رضا الزوار للربع الثالث', owner: 'supA', end: 'completed', outcome: 'أُعد ملخص النتائج' },
     { ago: 22, due: -9, type: 'outgoing', site: 'X', dept: D.safety, subject: 'مخاطبة الطرف الثاني بشأن تدريب فريق الإخلاء', related: 'الطرف الثاني', owner: 'supB', end: 'completed', outcome: 'نُفذ التدريب بحضور 18 موظفاً' },
-    { ago: 18, due: -4, type: 'internal', site: 'Y', dept: D.ops, subject: 'تحديث قائمة جهات الاتصال للطوارئ', owner: 'exec', end: 'completed', outcome: 'تم التحديث والتعميم' },
+    { ago: 18, due: -4, type: 'internal', site: 'Y', dept: D.ops, unit: 'siteYom', subject: 'تحديث قائمة جهات الاتصال للطوارئ', owner: 'exec', end: 'completed', outcome: 'تم التحديث والتعميم' },
     { ago: 15, due: -2, type: 'incoming', site: 'Z', dept: D.maint, subject: 'إشعار انتهاء أعمال صيانة النوافير', related: 'الطرف الثاني', owner: 'supA', end: 'completed', outcome: 'تم التحقق ميدانياً' },
     { ago: 11, due: 1, type: 'task', site: 'X', dept: D.quality, subject: 'تدقيق سجلات النظافة اليومية', owner: 'supB', end: 'completed', outcome: 'لا ملاحظات جوهرية' },
     { ago: 7, due: 3, type: 'outgoing', site: 'Y', dept: D.visitor, subject: 'إبلاغ الطرف الثاني بنتائج الزيارة الميدانية', related: 'الطرف الثاني', owner: 'supA', end: 'completed', outcome: 'تم الإرسال واستلام الإفادة' },
@@ -385,6 +419,7 @@ function seedTransactions(at: (who: UserKey, daysAgo: number, hour?: number) => 
       next_party: s.nextParty ?? 'first_party',
       next_party_name: s.nextPartyName ?? null,
       next_step: s.nextStep ?? (s.owner ? 'المتابعة مع المسؤول' : null),
+      org_unit_id: s.unit ? U[s.unit] : null,
     });
     const stepAgo = Math.max(0, s.ago - 1);
     if (s.end === 'under_review') transactionAction(at('supA', stepAgo, 11), t.id, 'status', { status: 'under_review', next_step: s.nextStep });

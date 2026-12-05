@@ -17,6 +17,8 @@ A local, free, zero-account web platform for a supervising first party (الطر
 - Site/department/record-type **scopes enforced server-side** on every query and every by-id fetch (acceptance criterion #3).
 - Append-only audit log for every create/update/status change/approval with user, role, timestamp, before/after JSON.
 - Every open record shows owner + due date + next step.
+- Org units (`org_units`, phase 1 of the department-wide platform): every record has `org_unit_id`; user scope includes `scope_units` (a unit covers its subtree). Apply `scope.applyUnit` next to `applySite` in every query; new records get their unit via `resolveOrgUnit`. Unit names are data (Admin), never code.
+- Financial KPIs (future KPI module) are shown as ratios/percentages only — never amounts.
 
 ## Stack (fixed)
 - Node 26 (already installed). **No native modules.** Database: built-in `node:sqlite` (`DatabaseSync`), file at `data/mutaba.db`.

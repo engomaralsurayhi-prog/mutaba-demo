@@ -56,9 +56,10 @@ function ReportsTab() {
   const ref = useReference();
   const catalogue = useQuery({ queryKey: ['/reports'], queryFn: () => apiGet<{ reports: ReportMeta[]; pdf: { available: boolean; note: string } }>('/reports') });
   const key = params.report ?? 'daily';
-  const q = { site: params.site, period: params.period };
+  const q = { site: params.site, unit: params.unit, period: params.period };
   const report = useQuery({ queryKey: ['/reports', key, q], queryFn: () => apiGet<ReportData>(`/reports/${key}`, q) });
-  const siteLabel = params.site ? (ref.data?.sites.find((s) => s.id === params.site)?.name ?? params.site) : 'كل المواقع المصرح بها';
+  const unitName = params.unit ? ref.data?.units.find((u) => String(u.id) === params.unit)?.name : null;
+  const siteLabel = (params.site ? (ref.data?.sites.find((s) => s.id === params.site)?.name ?? params.site) : 'كل المواقع المصرح بها') + (unitName ? ` · ${unitName}` : '');
 
   return (
     <div className="grid gap-0 lg:grid-cols-[260px_1fr]">
@@ -177,7 +178,7 @@ function AlertsTab() {
   const { params, set } = useUrlParams();
   const qc = useQueryClient();
   const toast = useToast();
-  const q = { site: params.site, rule: params.rule, state: params.state };
+  const q = { site: params.site, unit: params.unit, rule: params.rule, state: params.state };
   const alerts = useQuery({ queryKey: ['/alerts', q], queryFn: () => apiGet<{ total: number; unread: number; rows: AlertItem[] }>('/alerts', q) });
   const unread = alerts.data?.rows.filter((a) => !a.read) ?? [];
   const read = alerts.data?.rows.filter((a) => a.read) ?? [];

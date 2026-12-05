@@ -40,6 +40,8 @@ import {
 } from '../repositories/attendance';
 import { body, csvMeta, ctxOf, listQuery, respondList } from './util';
 
+const unitQ = (req: Parameters<typeof qs>[0]) => (/^[1-9]\d{0,8}$/.test(qs(req, 'unit') ?? '') ? qs(req, 'unit') : undefined);
+
 export function attendanceRouter(db: DB): Router {
   const r = Router();
 
@@ -72,7 +74,7 @@ export function attendanceRouter(db: DB): Router {
     const from = qs(req, 'from') && isValidIsoDate(qs(req, 'from')) ? qs(req, 'from')! : addDays(to, -13);
     if (from > to) throw badRequest('نطاق تاريخ غير صالح');
     const site = qs(req, 'site');
-    res.json(attendanceGrid(ctx, site && site !== 'all' ? site : undefined, from, to));
+    res.json(attendanceGrid(ctx, site && site !== 'all' ? site : undefined, from, to, unitQ(req)));
   });
 
   r.post('/import/preview', (req, res) => {
@@ -183,7 +185,7 @@ export function coverageRouter(db: DB): Router {
   r.get('/coverage', (req, res) => {
     const ctx = ctxOf(db, req);
     const site = qs(req, 'site');
-    const c = coverage(ctx, site && site !== 'all' ? site : undefined);
+    const c = coverage(ctx, site && site !== 'all' ? site : undefined, unitQ(req));
     if (qs(req, 'format') === 'csv') {
       const rows = [...c.sites, ...(c.project ? [c.project] : [])].flatMap((s) => s.positions.map((p) => ({ s, p })));
       sendCsv(

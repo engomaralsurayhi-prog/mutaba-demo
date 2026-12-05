@@ -28,13 +28,15 @@ export function useUrlParams() {
 }
 
 /** Keys that are part of the shared global filter state (top bar). */
-export const GLOBAL_KEYS = ['site', 'period'] as const;
+export const GLOBAL_KEYS = ['site', 'unit', 'period'] as const;
 
-/** Builds a link preserving the global site filter. */
+/** Builds a link preserving the global site and unit filters. */
 export function withGlobal(path: string, current: URLSearchParams, extra: Record<string, string> = {}): string {
   const sp = new URLSearchParams();
   const site = current.get('site');
   if (site) sp.set('site', site);
+  const unit = current.get('unit');
+  if (unit) sp.set('unit', unit);
   for (const [k, v] of Object.entries(extra)) sp.set(k, v);
   const s = sp.toString();
   return s ? `${path}?${s}` : path;

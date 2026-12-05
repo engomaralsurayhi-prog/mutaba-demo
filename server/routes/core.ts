@@ -46,6 +46,7 @@ import { ask as askAssistant, SUGGESTIONS } from '../repositories/assistant';
 import { listAudit } from '../repositories/audit';
 import type { AuditRow } from '../repositories/common';
 import { computeAlerts, dashboard, markAlertsRead } from '../repositories/dashboard';
+import { createOrgUnit, orgUnitTree, orgUnitUsage, updateOrgUnit } from '../repositories/orgUnits';
 import { myWork } from '../repositories/myWork';
 import { body, ctxOf, listQuery, respondList } from './util';
 
@@ -139,7 +140,8 @@ export function coreRouter(db: DB): Router {
     const ctx = ctxOf(db, req);
     const sites = all<{ id: string; name: string; sort: number }>(db, 'SELECT * FROM sites ORDER BY sort').map((s) => ({ ...s, allowed: ctx.scope.allowsSite(s.id) }));
     const departments = all<{ id: number; name: string }>(db, 'SELECT * FROM departments ORDER BY id');
-    res.json({ sites, departments, users: userOptions(ctx), today: ctx.today, roles: ROLES.map((r) => ({ key: r, label: ROLE_LABELS[r], permissions: ROLE_PERMISSIONS[r] })) });
+    const units = orgUnitTree(ctx).map(({ id, parent_id, name, kind, site_id, active, depth, path, allowed }) => ({ id, parent_id, name, kind, site_id, active, depth, path, allowed }));
+    res.json({ sites, departments, units, users: userOptions(ctx), today: ctx.today, roles: ROLES.map((r) => ({ key: r, label: ROLE_LABELS[r], permissions: ROLE_PERMISSIONS[r] })) });
   });
 
   r.get('/dashboard', (req, res) => {
@@ -150,6 +152,7 @@ export function coreRouter(db: DB): Router {
     res.json(
       dashboard(ctx, {
         site: site && site !== 'all' ? site : undefined,
+        unit: /^[1-9]\d{0,8}$/.test(qs(req, 'unit') ?? '') ? qs(req, 'unit') : undefined,
         period,
         recordType: qs(req, 'recordType'),
         owner: qs(req, 'owner'),
@@ -170,7 +173,7 @@ export function coreRouter(db: DB): Router {
   r.get('/alerts', (req, res) => {
     const ctx = ctxOf(db, req);
     const site = qs(req, 'site');
-    let alerts = computeAlerts(ctx, site && site !== 'all' ? site : undefined);
+    let alerts = computeAlerts(ctx, site && site !== 'all' ? site : undefined, /^[1-9]\d{0,8}$/.test(qs(req, 'unit') ?? '') ? qs(req, 'unit') : undefined);
     const rule = qs(req, 'rule');
     if (rule) alerts = alerts.filter((a) => a.rule === rule);
     const state = qs(req, 'state');
@@ -261,6 +264,12 @@ export function coreRouter(db: DB): Router {
   r.patch('/admin/sites/:siteId', (req, res) => res.json(updateSite(ctxOf(db, req), String(req.params.siteId), body(req))));
   r.post('/admin/departments', (req, res) => res.status(201).json(createDepartment(ctxOf(db, req), body(req))));
   r.patch('/admin/departments/:id', (req, res) => res.json(updateDepartment(ctxOf(db, req), idParam(req), body(req))));
+  r.get('/admin/org-units', (req, res) => {
+    const ctx = ctxOf(db, req);
+    res.json({ units: orgUnitTree(ctx), usage: orgUnitUsage(ctx) });
+  });
+  r.post('/admin/org-units', (req, res) => res.status(201).json(createOrgUnit(ctxOf(db, req), body(req))));
+  r.patch('/admin/org-units/:id', (req, res) => res.json(updateOrgUnit(ctxOf(db, req), idParam(req), body(req))));
   r.get('/admin/positions', (req, res) => res.json(listPositions(ctxOf(db, req))));
   r.patch('/admin/positions/:id', (req, res) => res.json(updatePosition(ctxOf(db, req), idParam(req), body(req))));
   r.get('/admin/meta', (req, res) => {

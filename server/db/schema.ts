@@ -443,6 +443,38 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX ix_invites_user ON invites(user_id);
   `,
+  /* 007 — organisational units (phase 1 of the department-wide platform) */ `
+  -- The organisation chart: general administration → offices / administrations → sections.
+  -- A record belongs to exactly one unit; a user's unit scope covers each listed unit and everything under it.
+  CREATE TABLE org_units (
+    id INTEGER PRIMARY KEY,
+    parent_id INTEGER REFERENCES org_units(id),
+    code TEXT UNIQUE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('general','office','administration','section')),
+    site_id TEXT REFERENCES sites(id),
+    sort INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX ix_units_parent ON org_units(parent_id);
+  INSERT INTO org_units (id, parent_id, code, name, kind, sort) VALUES (1, NULL, 'root', 'الإدارة العامة للتشغيل والصيانة', 'general', 0);
+
+  ALTER TABLE users ADD COLUMN org_unit_id INTEGER REFERENCES org_units(id);
+  ALTER TABLE users ADD COLUMN scope_units TEXT NOT NULL DEFAULT '["*"]';
+
+  -- Existing records belong to the root until an administrator moves them.
+  ALTER TABLE transactions ADD COLUMN org_unit_id INTEGER NOT NULL DEFAULT 1 REFERENCES org_units(id);
+  ALTER TABLE deliverables ADD COLUMN org_unit_id INTEGER NOT NULL DEFAULT 1 REFERENCES org_units(id);
+  ALTER TABLE observations ADD COLUMN org_unit_id INTEGER NOT NULL DEFAULT 1 REFERENCES org_units(id);
+  ALTER TABLE facts ADD COLUMN org_unit_id INTEGER NOT NULL DEFAULT 1 REFERENCES org_units(id);
+  ALTER TABLE positions ADD COLUMN org_unit_id INTEGER NOT NULL DEFAULT 1 REFERENCES org_units(id);
+  CREATE INDEX ix_tx_unit ON transactions(org_unit_id);
+  CREATE INDEX ix_dl_unit ON deliverables(org_unit_id);
+  CREATE INDEX ix_ob_unit ON observations(org_unit_id);
+  CREATE INDEX ix_fact_unit ON facts(org_unit_id);
+  CREATE INDEX ix_pos_unit ON positions(org_unit_id);
+  `,
 ];
 
 export function migrate(db: DatabaseSync): void {

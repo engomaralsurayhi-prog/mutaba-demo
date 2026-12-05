@@ -26,7 +26,7 @@ import { PERIODS, PERIOD_LABELS, ROLE_LABELS, type Permission, type RecordType, 
 import { apiGet } from '../lib/api';
 import { useAuth, useUser } from '../lib/auth';
 import { initials } from '../lib/format';
-import { useReference } from '../lib/reference';
+import { unitOptionLabel, useReference } from '../lib/reference';
 import { useToast } from '../components/Toast';
 import { Select, cx } from '../components/ui';
 
@@ -78,7 +78,15 @@ function Sidebar({ onNavigate, onClose }: { onNavigate: () => void; onClose?: ()
   const linked = useTelegramLinked();
   const [sp] = useSearchParams();
   const site = sp.get('site');
-  const link = (to: string) => (site && to !== '/account' && to !== '/guide' ? `${to}?site=${site}` : to);
+  const unit = sp.get('unit');
+  const link = (to: string) => {
+    if (to === '/account' || to === '/guide') return to;
+    const q = new URLSearchParams();
+    if (site) q.set('site', site);
+    if (unit) q.set('unit', unit);
+    const s = q.toString();
+    return s ? `${to}?${s}` : to;
+  };
   const item = (n: NavItem, extra?: ReactNode) => (
     <li key={n.to}>
       <NavLink
@@ -199,6 +207,11 @@ function UserMenu() {
               الدور الحالي: <strong className="text-text">{user.roleLabel}</strong>
             </p>
             <p>النطاق: {scopeText}</p>
+            {user.orgUnitId && <p>الوحدة: {ref.data?.units.find((u) => u.id === user.orgUnitId)?.path ?? '—'}</p>}
+            <p>
+              نطاق الوحدات:{' '}
+              {user.scope.units.includes('*') ? 'كل الوحدات' : user.scope.units.map((id) => ref.data?.units.find((u) => String(u.id) === id)?.name ?? id).join('، ')}
+            </p>
             {user.isDemo && <p className="mt-1 inline-block rounded-sm bg-warning-soft px-1.5 text-warning">حساب تجريبي</p>}
           </div>
           <button
@@ -276,6 +289,9 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
   const allowed = (ref.data?.sites ?? []).filter((s) => s.allowed);
   const allSites = user.scope.sites.includes('*');
   const site = sp.get('site') ?? '';
+  const unit = sp.get('unit') ?? '';
+  const units = (ref.data?.units ?? []).filter((u) => u.allowed);
+  const allUnits = user.scope.units.includes('*');
   const period = sp.get('period') ?? (isDashboard ? 'this_month' : 'all');
   const alerts = useQuery({
     queryKey: ['alerts-count'],
@@ -293,6 +309,7 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
   const newTask = () => {
     const next = new URLSearchParams();
     if (site) next.set('site', site);
+    if (unit) next.set('unit', unit);
     next.set('tab', 'task');
     next.set('new', '1');
     navigate(`/transactions?${next.toString()}`);
@@ -321,6 +338,16 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
           </option>
         ))}
       </Select>
+      {units.length > 1 && (
+        <Select aria-label="الوحدة التنظيمية" title={units.find((u) => String(u.id) === unit)?.path ?? 'الوحدة التنظيمية'} value={unit} onChange={(e) => update('unit', e.target.value)} className="w-[220px]">
+          <option value="">{allUnits ? 'كل الوحدات' : 'كل الوحدات المصرح بها'}</option>
+          {units.map((u) => (
+            <option key={u.id} value={u.id}>
+              {unitOptionLabel(u)}
+            </option>
+          ))}
+        </Select>
+      )}
       <Select aria-label="الفترة" title="الفترة" value={period} onChange={(e) => update('period', e.target.value === (isDashboard ? 'this_month' : 'all') ? '' : e.target.value)} className="w-[184px]">
         {PERIODS.map((p) => (
           <option key={p} value={p}>

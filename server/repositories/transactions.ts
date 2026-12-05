@@ -22,6 +22,7 @@ import {
   limitClause,
   lit,
   nextRef,
+  resolveOrgUnit,
   timelineFor,
   toParam,
   type Ctx,
@@ -36,6 +37,8 @@ export interface TransactionRow {
   type: TxType;
   site_id: string;
   site_name: string;
+  org_unit_id: number;
+  org_unit_name: string | null;
   department_id: number | null;
   department_name: string | null;
   related_party: string | null;
@@ -67,14 +70,15 @@ const overdueExpr = (today: string) => `(${OPEN} AND t.due_date IS NOT NULL AND 
 
 function selectSql(today: string): string {
   const T = lit(today);
-  return `SELECT t.*, s.name AS site_name, dp.name AS department_name, u.name AS owner_name,
+  return `SELECT t.*, s.name AS site_name, dp.name AS department_name, u.name AS owner_name, ou.name AS org_unit_name,
     CASE WHEN ${overdueExpr(today)} THEN 1 ELSE 0 END AS is_overdue,
     CASE WHEN ${overdueExpr(today)} THEN CAST(julianday(${T}) - julianday(t.due_date) AS INTEGER) END AS overdue_days,
     CASE WHEN ${OPEN} AND t.due_date >= ${T} THEN CAST(julianday(t.due_date) - julianday(${T}) AS INTEGER) END AS days_left
   FROM transactions t
   JOIN sites s ON s.id = t.site_id
   LEFT JOIN departments dp ON dp.id = t.department_id
-  LEFT JOIN users u ON u.id = t.owner_id`;
+  LEFT JOIN users u ON u.id = t.owner_id
+  LEFT JOIN org_units ou ON ou.id = t.org_unit_id`;
 }
 
 /** KPI keys → SQL predicates. Shared by the dashboard counts and the drill-down list (criterion #1). */
@@ -115,6 +119,7 @@ export function txWhere(ctx: Ctx, lq: ListQuery): Where {
   scope.assertType('transaction');
   const w = new Where();
   scope.applySite(w, 't.site_id', lq.site);
+  scope.applyUnit(w, 't.org_unit_id', lq.unit);
   scope.applyDept(w, 't.department_id');
   if (scope.assignedOnly) w.add('(t.owner_id = ? OR t.created_by = ?)', ctx.user.id, ctx.user.id);
 
@@ -176,6 +181,7 @@ export function getTransaction(ctx: Ctx, id: number): TransactionRow {
   const w = new Where();
   w.add('t.id = ?', id);
   ctx.scope.applySite(w, 't.site_id');
+  ctx.scope.applyUnit(w, 't.org_unit_id');
   ctx.scope.applyDept(w, 't.department_id');
   if (ctx.scope.assignedOnly) w.add('(t.owner_id = ? OR t.created_by = ?)', ctx.user.id, ctx.user.id);
   const row = get<TransactionRow>(ctx.db, `${selectSql(ctx.today)} ${w.sql()}`, w.params);
@@ -297,6 +303,8 @@ export interface TxInput {
   deliverable_id?: number | null;
   observation_id?: number | null;
   status?: TxStatus;
+  /** Owning org unit; defaults to the creator's unit (see resolveOrgUnit). */
+  org_unit_id?: number | null;
 }
 
 /** Internal create — also used by deliverable receipt and decision conversion. Caller checks permissions. */
@@ -304,6 +312,7 @@ export function insertTransaction(ctx: Ctx, input: TxInput, auditAction = 'creat
   if (!input.subject?.trim()) throw badRequest('الحقل «الموضوع» مطلوب', { field: 'subject' });
   if (!(TX_TYPES as readonly string[]).includes(input.type)) throw badRequest('نوع المعاملة غير صالح', { field: 'type' });
   assertSiteInScope(ctx, input.site_id);
+  const unitId = resolveOrgUnit(ctx, input.org_unit_id);
   if (input.due_date && !isValidIsoDate(input.due_date)) throw badRequest('تاريخ غير صالح', { field: 'due_date' });
   if (input.received_date && !isValidIsoDate(input.received_date)) throw badRequest('تاريخ غير صالح', { field: 'received_date' });
   if (input.next_party && !(NEXT_PARTIES as readonly string[]).includes(input.next_party)) throw badRequest('قيمة غير صالحة', { field: 'next_party' });
@@ -318,8 +327,8 @@ export function insertTransaction(ctx: Ctx, input: TxInput, auditAction = 'creat
   const { id } = run(
     ctx.db,
     `INSERT INTO transactions (ref, subject, type, site_id, department_id, related_party, received_date, due_date, priority, owner_id,
-      next_party, next_party_name, next_step, status, notes, meeting_id, deliverable_id, observation_id, created_by, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      next_party, next_party_name, next_step, status, notes, meeting_id, deliverable_id, observation_id, created_by, created_at, updated_at, org_unit_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       ref,
       input.subject.trim(),
@@ -342,6 +351,7 @@ export function insertTransaction(ctx: Ctx, input: TxInput, auditAction = 'creat
       ctx.user.id,
       now,
       now,
+      unitId,
     ],
   );
   const created = get<TransactionRow>(ctx.db, `${selectSql(ctx.today)} WHERE t.id = ?`, [id])!;
@@ -363,6 +373,7 @@ function auditSnapshot(r: TransactionRow): Record<string, unknown> {
     subject: r.subject,
     type: r.type,
     site_id: r.site_id,
+    org_unit_id: r.org_unit_id,
     department_id: r.department_id,
     related_party: r.related_party,
     received_date: r.received_date,
@@ -408,6 +419,7 @@ export function patchTransaction(ctx: Ctx, id: number, changes: Record<string, u
     'notes',
     'closed_date',
     'outcome',
+    'org_unit_id',
   ]);
   for (const k of keys) if (!allowed.has(k)) throw badRequest(`لا يمكن تعديل الحقل ${k}`);
   const sets = keys.map((k) => `${k} = ?`).join(', ');
@@ -445,6 +457,7 @@ export function updateTransaction(ctx: Ctx, id: number, body: Record<string, unk
     if (!(NEXT_PARTIES as readonly unknown[]).includes(body.next_party)) throw badRequest('قيمة غير صالحة', { field: 'next_party' });
     changes.next_party = body.next_party;
   }
+  if (body.org_unit_id !== undefined && Number(body.org_unit_id) !== row.org_unit_id) changes.org_unit_id = resolveOrgUnit(ctx, body.org_unit_id);
   return tx(ctx.db, () => patchTransaction(ctx, id, changes, 'update'));
 }
 
@@ -563,6 +576,7 @@ export function convertDecision(ctx: Ctx, meetingId: number, decisionId: number,
         subject: typeof body.subject === 'string' && body.subject.trim() ? body.subject.trim() : d.text,
         type: 'task',
         site_id: m.site_id,
+        org_unit_id: m.org_unit_id,
         department_id: m.department_id,
         due_date: body.due_date as string,
         owner_id: ownerId,

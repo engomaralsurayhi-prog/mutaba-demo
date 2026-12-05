@@ -94,7 +94,7 @@ function SitePanel({ c }: { c: SiteCoverageDto }) {
 
 export function CoverageTab() {
   const { params } = useUrlParams();
-  const cov = useQuery({ queryKey: ['/coverage', params.site], queryFn: () => apiGet<{ sites: SiteCoverageDto[]; project: SiteCoverageDto | null }>('/coverage', { site: params.site }) });
+  const cov = useQuery({ queryKey: ['/coverage', params.site, params.unit], queryFn: () => apiGet<{ sites: SiteCoverageDto[]; project: SiteCoverageDto | null }>('/coverage', { site: params.site, unit: params.unit }) });
   const vac = useList<VacancyRow>('/vacancies', { extraUiKeys: ['tab', 'view'] });
 
   const columns: Column<VacancyRow>[] = [

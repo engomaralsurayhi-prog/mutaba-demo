@@ -41,6 +41,8 @@ export interface AuthUser {
   role: Role;
   scope: UserScope;
   isDemo: boolean;
+  /** The unit the user belongs to (default owner unit of what they create). */
+  orgUnitId?: number | null;
   /** Set only for actions invoked through a trusted channel adapter. */
   channel?: 'web' | 'telegram';
 }
@@ -81,6 +83,8 @@ interface UserRow {
   scope_sites: string;
   scope_departments: string;
   scope_record_types: string;
+  scope_units: string;
+  org_unit_id: number | null;
 }
 
 function parseList(s: string): string[] {
@@ -101,10 +105,12 @@ export function loadAuthUser(db: DB, id: number): AuthUser | null {
     username: row.username,
     role: row.role,
     isDemo: !!row.is_demo,
+    orgUnitId: row.org_unit_id,
     scope: {
       sites: parseList(row.scope_sites),
       departments: parseList(row.scope_departments),
       recordTypes: parseList(row.scope_record_types),
+      units: parseList(row.scope_units),
     },
   };
 }
@@ -117,6 +123,7 @@ export function toSessionUser(u: AuthUser): SessionUser {
     role: u.role,
     roleLabel: ROLE_LABELS[u.role],
     scope: u.scope,
+    orgUnitId: u.orgUnitId ?? null,
     isDemo: u.isDemo,
     permissions: ROLE_PERMISSIONS[u.role],
   };

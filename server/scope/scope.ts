@@ -1,6 +1,6 @@
 import { ALL, type RecordType } from '../../shared/domain';
 import type { AuthUser } from '../auth/session';
-import type { Param } from '../db/connection';
+import { all, type DB, type Param } from '../db/connection';
 import { forbidden } from '../lib/http';
 
 /** Small composable WHERE-clause builder using positional parameters. */
@@ -28,13 +28,57 @@ export class Where {
   }
 }
 
+/** A unit and every unit under it (inactive units included: closing a unit must not hide its records). */
+export function unitSubtree(db: DB, roots: readonly number[]): number[] {
+  if (roots.length === 0) return [];
+  return all<{ id: number }>(
+    db,
+    `WITH RECURSIVE sub(id) AS (
+       SELECT id FROM org_units WHERE id IN (${roots.map(() => '?').join(',')})
+       UNION SELECT u.id FROM org_units u JOIN sub ON u.parent_id = sub.id
+     ) SELECT id FROM sub ORDER BY id`,
+    [...roots],
+  ).map((r) => r.id);
+}
+
 /**
- * Server-side data scope for a user: sites × departments × record types, plus role-based
+ * Server-side data scope for a user: org units × sites × departments × record types, plus role-based
  * narrowing ("منفذ" only sees records assigned to or created by them).
  * Every repository query and by-id fetch must go through this.
  */
 export class Scope {
-  constructor(public readonly user: AuthUser) {}
+  private units?: number[] | null;
+
+  /** `db` is needed to expand unit scopes; without it a unit-restricted user sees nothing (fail closed). */
+  constructor(
+    public readonly user: AuthUser,
+    private readonly db?: DB,
+  ) {}
+
+  /** null = every unit. Otherwise the user's units and all units under them. */
+  get unitIds(): number[] | null {
+    if (this.units !== undefined) return this.units;
+    const list = this.user.scope.units ?? [];
+    if (list.includes(ALL)) return (this.units = null);
+    const roots = list.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    return (this.units = this.db ? unitSubtree(this.db, roots) : []);
+  }
+
+  allowsUnit(id: number): boolean {
+    const ids = this.unitIds;
+    return ids === null || ids.includes(id);
+  }
+
+  /**
+   * Restricts an org-unit column (or expression). `requested` is the global unit filter: it selects
+   * that unit and its sub-units, intersected with the user's scope (never widened).
+   */
+  applyUnit(w: Where, column: string, requested?: number | string): void {
+    const ids = this.unitIds;
+    if (ids) w.in(column, ids);
+    const r = Number(requested);
+    if (requested !== undefined && requested !== '' && Number.isInteger(r) && r > 0) w.in(column, this.db ? unitSubtree(this.db, [r]) : [r]);
+  }
 
   get allSites(): boolean {
     return this.user.scope.sites.includes(ALL);

@@ -22,7 +22,7 @@ export interface Assignee {
  * Active executors/supervisors whose own scope covers the site and transactions, so they can actually
  * open the task they are given (a task without a department is allowed by every department scope).
  */
-export function assigneesForSite(db: DB, siteId: string, excludeId?: number | null, departmentId: number | null = null): Assignee[] {
+export function assigneesForSite(db: DB, siteId: string, excludeId?: number | null, departmentId: number | null = null, unitId: number | null = null): Assignee[] {
   const candidates = all<{ id: number; name: string }>(
     db,
     `SELECT id, name FROM users WHERE active = 1 AND role IN ('executor','supervisor') ORDER BY name`,
@@ -31,10 +31,11 @@ export function assigneesForSite(db: DB, siteId: string, excludeId?: number | nu
     if (c.id === excludeId) return false;
     const u = loadAuthUser(db, c.id);
     if (!u) return false;
-    const scope = new Scope(u);
+    const scope = new Scope(u, db);
     const depts = scope.deptIds;
     const deptOk = departmentId == null || depts === null || depts.includes(departmentId);
-    return scope.allowsSite(siteId) && scope.canType('transaction') && deptOk;
+    const unitOk = unitId == null || scope.allowsUnit(unitId);
+    return scope.allowsSite(siteId) && scope.canType('transaction') && deptOk && unitOk;
   });
 }
 

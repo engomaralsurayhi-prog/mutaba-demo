@@ -5,7 +5,7 @@ import { all, get, run, scalar, tx } from '../db/connection';
 import { isValidIsoDate, nowIso } from '../lib/dates';
 import { badRequest, conflict, forbidden, notFound } from '../lib/http';
 import { Where } from '../scope/scope';
-import { attachmentsFor, commentsFor, likeParam, limitClause, lit, nextRef, timelineFor, type Ctx, type ListQuery } from './common';
+import { attachmentsFor, commentsFor, likeParam, limitClause, lit, nextRef, resolveOrgUnit, timelineFor, type Ctx, type ListQuery } from './common';
 import { enqueueObservationAssignment } from '../telegram/outbox';
 
 export interface ObservationRow {
@@ -14,6 +14,8 @@ export interface ObservationRow {
   type: string;
   site_id: string;
   site_name: string;
+  org_unit_id: number;
+  org_unit_name: string | null;
   location_detail: string | null;
   department_id: number | null;
   department_name: string | null;
@@ -45,6 +47,7 @@ const overdueExpr = (today: string) => `(${OPEN} AND o.due_date IS NOT NULL AND 
 function selectSql(today: string): string {
   const T = lit(today);
   return `SELECT o.*, s.name AS site_name, dp.name AS department_name, fu.name AS follow_up_name, cu.name AS created_by_name,
+    (SELECT ou.name FROM org_units ou WHERE ou.id = o.org_unit_id) AS org_unit_name,
     CASE WHEN ${overdueExpr(today)} THEN 1 ELSE 0 END AS is_overdue,
     CASE WHEN ${overdueExpr(today)} THEN CAST(julianday(${T}) - julianday(o.due_date) AS INTEGER) END AS overdue_days,
     CASE WHEN ${OPEN} AND o.due_date >= ${T} THEN CAST(julianday(o.due_date) - julianday(${T}) AS INTEGER) END AS days_left
@@ -71,17 +74,18 @@ export function obsKpiPredicate(kpi: string, today: string): string | null {
   }
 }
 
-function scopeWhere(ctx: Ctx, requestedSite?: string): Where {
+function scopeWhere(ctx: Ctx, requestedSite?: string, requestedUnit?: string): Where {
   ctx.scope.assertType('observation');
   const w = new Where();
   ctx.scope.applySite(w, 'o.site_id', requestedSite);
+  ctx.scope.applyUnit(w, 'o.org_unit_id', requestedUnit);
   ctx.scope.applyDept(w, 'o.department_id');
   if (ctx.scope.assignedOnly) w.add('(o.follow_up_user_id = ? OR o.created_by = ?)', ctx.user.id, ctx.user.id);
   return w;
 }
 
 export function obsWhere(ctx: Ctx, lq: ListQuery): Where {
-  const w = scopeWhere(ctx, lq.site);
+  const w = scopeWhere(ctx, lq.site, lq.unit);
   if (lq.range) w.add('o.created_date <= ? AND (o.closed_date IS NULL OR o.closed_date >= ?)', lq.range.end, lq.range.start);
   const st = lq.status ?? lq.tab;
   if (st && st !== 'all' && (OBS_STATUSES as readonly string[]).includes(st)) w.add('o.status = ?', st);
@@ -172,6 +176,7 @@ function snapshot(r: ObservationRow): Record<string, unknown> {
   return {
     type: r.type,
     site_id: r.site_id,
+    org_unit_id: r.org_unit_id,
     location_detail: r.location_detail,
     severity: r.severity,
     description: r.description,
@@ -220,14 +225,15 @@ export function createObservation(ctx: Ctx, body: Record<string, unknown>): Obse
   const followUp = body.follow_up_user_id ? Number(body.follow_up_user_id) : ctx.user.id;
   const dept = body.department_id ? Number(body.department_id) : null;
   if (dept != null && ctx.scope.deptIds && !ctx.scope.deptIds.includes(dept)) throw forbidden('الإدارة خارج نطاق صلاحيتك');
+  const unitId = resolveOrgUnit(ctx, body.org_unit_id);
   return tx(ctx.db, () => {
     const ref = nextRef(ctx.db, 'observations', 'OB', ctx.today.slice(0, 4));
     const now = nowIso();
     const { id } = run(
       ctx.db,
       `INSERT INTO observations (ref, type, site_id, location_detail, department_id, severity, description, responsible_party, follow_up_user_id, due_date,
-        next_step, corrective_action, status, created_by, created_date, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'open', ?,?,?)`,
+        next_step, corrective_action, status, created_by, created_date, updated_at, org_unit_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'open', ?,?,?,?)`,
       [
         ref,
         type,
@@ -244,6 +250,7 @@ export function createObservation(ctx: Ctx, body: Record<string, unknown>): Obse
         ctx.user.id,
         ctx.today,
         now,
+        unitId,
       ],
     );
     const row = getObservation(ctx, id);

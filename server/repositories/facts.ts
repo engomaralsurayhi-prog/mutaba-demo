@@ -5,7 +5,7 @@ import { all, get, run, scalar, tx } from '../db/connection';
 import { isValidIsoDate, nowIso } from '../lib/dates';
 import { badRequest, forbidden, notFound } from '../lib/http';
 import { Where } from '../scope/scope';
-import { attachmentsFor, likeParam, limitClause, lit, nextRef, timelineFor, type Ctx, type ListQuery } from './common';
+import { attachmentsFor, likeParam, limitClause, lit, nextRef, resolveOrgUnit, timelineFor, type Ctx, type ListQuery } from './common';
 
 /**
  * Contractual facts log — documentation and display only.
@@ -34,11 +34,14 @@ export interface FactRow {
   site_ids: string;
   site_names: string;
   evidence_count: number;
+  org_unit_id: number;
+  org_unit_name: string | null;
 }
 
 function selectSql(today: string): string {
   const T = lit(today);
   return `SELECT f.*, ru.name AS reviewer_name, du.name AS decided_by_name, cu.name AS created_by_name,
+    (SELECT ou.name FROM org_units ou WHERE ou.id = f.org_unit_id) AS org_unit_name,
     CAST(julianday(COALESCE(f.end_date, ${T})) - julianday(f.start_date) AS INTEGER) + 1 AS duration_days,
     CASE WHEN f.end_date IS NULL THEN 1 ELSE 0 END AS ongoing,
     (SELECT group_concat(site_id, ',') FROM (SELECT fs.site_id FROM fact_sites fs WHERE fs.fact_id = f.id ORDER BY fs.site_id)) AS site_ids,
@@ -47,11 +50,12 @@ function selectSql(today: string): string {
   FROM facts f LEFT JOIN users ru ON ru.id = f.reviewer_id LEFT JOIN users du ON du.id = f.decided_by JOIN users cu ON cu.id = f.created_by`;
 }
 
-function scopeWhere(ctx: Ctx, requestedSite?: string): Where {
+function scopeWhere(ctx: Ctx, requestedSite?: string, requestedUnit?: string): Where {
   ctx.scope.assertType('fact');
   if (!can(ctx.user, 'facts.view')) throw forbidden('سجل الوقائع متاح للقيادات والمشرفين والمعتمدين فقط');
   const w = new Where();
   ctx.scope.applyMultiSite(w, 'fact_sites', 'fact_id', 'f.id', requestedSite);
+  ctx.scope.applyUnit(w, 'f.org_unit_id', requestedUnit);
   return w;
 }
 
@@ -67,7 +71,7 @@ export function factKpiPredicate(kpi: string): string | null {
 }
 
 export function factWhere(ctx: Ctx, lq: ListQuery): Where {
-  const w = scopeWhere(ctx, lq.site);
+  const w = scopeWhere(ctx, lq.site, lq.unit);
   if (lq.range) w.add('f.start_date <= ? AND (f.end_date IS NULL OR f.end_date >= ?)', lq.range.end, lq.range.start);
   const st = lq.status ?? lq.tab;
   if (st && st !== 'all' && (FACT_STATUSES as readonly string[]).includes(st)) w.add('f.status = ?', st);
@@ -199,6 +203,7 @@ export function factDetail(ctx: Ctx, id: number) {
 function snapshot(r: FactRow): Record<string, unknown> {
   return {
     clause: r.clause,
+    org_unit_id: r.org_unit_id,
     description: r.description,
     start_date: r.start_date,
     end_date: r.end_date,
@@ -235,15 +240,16 @@ export function createFact(ctx: Ctx, body: Record<string, unknown>): FactRow {
   const sites = Array.isArray(body.sites) ? body.sites.map(String) : [];
   if (!sites.length) throw badRequest('يلزم اختيار موقع واحد على الأقل', { field: 'sites' });
   for (const s of sites) if (!ctx.scope.allowsSite(s)) throw forbidden('الموقع خارج نطاق صلاحيتك');
+  const unitId = resolveOrgUnit(ctx, body.org_unit_id);
   const evidence = Array.isArray(body.evidence) ? (body.evidence as { record_type?: unknown; record_id?: unknown; note?: unknown }[]) : [];
   return tx(ctx.db, () => {
     const ref = nextRef(ctx.db, 'facts', 'CF', ctx.today.slice(0, 4));
     const now = nowIso();
     const { id } = run(
       ctx.db,
-      `INSERT INTO facts (ref, clause, description, start_date, end_date, status, repetition_note, reviewer_id, created_by, created_at, updated_at)
-       VALUES (?,?,?,?,?, 'observed', ?,?,?,?,?)`,
-      [ref, clause, description, start, end, typeof body.repetition_note === 'string' ? body.repetition_note : null, body.reviewer_id ? Number(body.reviewer_id) : null, ctx.user.id, now, now],
+      `INSERT INTO facts (ref, clause, description, start_date, end_date, status, repetition_note, reviewer_id, created_by, created_at, updated_at, org_unit_id)
+       VALUES (?,?,?,?,?, 'observed', ?,?,?,?,?,?)`,
+      [ref, clause, description, start, end, typeof body.repetition_note === 'string' ? body.repetition_note : null, body.reviewer_id ? Number(body.reviewer_id) : null, ctx.user.id, now, now, unitId],
     );
     for (const s of sites) run(ctx.db, 'INSERT INTO fact_sites (fact_id, site_id) VALUES (?,?)', [id, s]);
     for (const e of evidence) {

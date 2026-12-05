@@ -17,6 +17,8 @@ export interface UserAdminRow {
   scope_sites: string;
   scope_departments: string;
   scope_record_types: string;
+  scope_units: string;
+  org_unit_id: number | null;
   last_login: string | null;
   created_at: string;
   /** Last 4 digits only — the national ID itself is never stored or returned. */
@@ -27,7 +29,7 @@ export interface UserAdminRow {
 }
 
 /** Every user column except the national ID hash, which never leaves the server. */
-const USER_COLS = 'id, name, username, role, title, active, is_demo, scope_sites, scope_departments, scope_record_types, last_login, created_at, national_id_last4';
+const USER_COLS = 'id, name, username, role, title, active, is_demo, scope_sites, scope_departments, scope_record_types, scope_units, org_unit_id, last_login, created_at, national_id_last4';
 
 function requireAdmin(ctx: Ctx): void {
   if (!can(ctx.user, 'admin.manage')) throw forbidden('هذه الصفحة لمدير المنصة فقط');
@@ -78,6 +80,15 @@ function validateUser(ctx: Ctx, body: Record<string, unknown>, partial: boolean)
     out.scope_departments = JSON.stringify(parseScopeList(body.scope_departments, deptIds, 'scope_departments'));
   if (!partial || body.scope_record_types !== undefined)
     out.scope_record_types = JSON.stringify(parseScopeList(body.scope_record_types, RECORD_TYPES, 'scope_record_types'));
+  const unitIds = all<{ id: number }>(ctx.db, 'SELECT id FROM org_units').map((u) => String(u.id));
+  // Unit scope defaults to all units when omitted on create (same as before units existed).
+  if (body.scope_units !== undefined) out.scope_units = JSON.stringify(parseScopeList(body.scope_units, unitIds, 'scope_units'));
+  else if (!partial) out.scope_units = JSON.stringify([ALL]);
+  if (body.org_unit_id !== undefined) {
+    if (body.org_unit_id === null || body.org_unit_id === '') out.org_unit_id = '';
+    else if (unitIds.includes(String(body.org_unit_id))) out.org_unit_id = Number(body.org_unit_id);
+    else throw badRequest('الوحدة التنظيمية غير صالحة', { field: 'org_unit_id' });
+  }
   if (body.active !== undefined) out.active = body.active ? 1 : 0;
   if (body.national_id !== undefined) {
     // Empty clears the mapping; otherwise it must be a valid national ID / iqama number.
@@ -114,8 +125,8 @@ export function createUser(ctx: Ctx, body: Record<string, unknown>): UserAdminRo
   return tx(ctx.db, () => {
     const { id } = run(
       ctx.db,
-      `INSERT INTO users (name, username, role, title, active, is_demo, scope_sites, scope_departments, scope_record_types, national_id_hash, national_id_last4) VALUES (?,?,?,?,1,0,?,?,?,?,?)`,
-      [v.name!, v.username!, v.role!, v.title ?? null, v.scope_sites!, v.scope_departments!, v.scope_record_types!, (v.national_id_hash as string) || null, (v.national_id_last4 as string) || null],
+      `INSERT INTO users (name, username, role, title, active, is_demo, scope_sites, scope_departments, scope_record_types, scope_units, org_unit_id, national_id_hash, national_id_last4) VALUES (?,?,?,?,1,0,?,?,?,?,?,?,?)`,
+      [v.name!, v.username!, v.role!, v.title ?? null, v.scope_sites!, v.scope_departments!, v.scope_record_types!, v.scope_units!, (v.org_unit_id as number) || null, (v.national_id_hash as string) || null, (v.national_id_last4 as string) || null],
     );
     const row = get<UserAdminRow>(ctx.db, `SELECT ${USER_COLS} FROM users WHERE id = ?`, [id])!;
     writeAudit(ctx.db, ctx.user, { recordType: 'user', recordId: id, ref: row.username, action: 'create', after: auditSafe({ ...v }) });
@@ -138,10 +149,10 @@ export function updateUser(ctx: Ctx, id: number, body: Record<string, unknown>):
   const keys = Object.keys(v);
   if (!keys.length) return before;
   return tx(ctx.db, () => {
-    run(ctx.db, `UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...keys.map((k) => (v[k] === '' && k.startsWith('national_id') ? null : v[k]!)), id]);
+    run(ctx.db, `UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...keys.map((k) => (v[k] === '' && (k.startsWith('national_id') || k === 'org_unit_id') ? null : v[k]!)), id]);
     const after = get<UserAdminRow>(ctx.db, `SELECT ${USER_COLS} FROM users WHERE id = ?`, [id])!;
     const d = diff(before as unknown as Record<string, unknown>, after as unknown as Record<string, unknown>);
-    const scopeChanged = ['scope_sites', 'scope_departments', 'scope_record_types', 'role'].some((k) => d?.after && k in d.after);
+    const scopeChanged = ['scope_sites', 'scope_departments', 'scope_record_types', 'scope_units', 'role'].some((k) => d?.after && k in d.after);
     if (d) writeAudit(ctx.db, ctx.user, { recordType: 'user', recordId: id, ref: after.username, action: scopeChanged ? 'scope_change' : 'update', before: auditSafe(d.before), after: auditSafe(d.after) });
     // Disabling an account ends its sessions immediately (security review H1).
     if (before.active && !after.active) revokeUserSessions(ctx.db, id, 'user_disabled');
@@ -155,8 +166,9 @@ export function scopePreview(ctx: Ctx, body: Record<string, unknown>) {
   const sites = parseScopeList(body.scope_sites, null, 'scope_sites');
   const departments = parseScopeList(body.scope_departments, null, 'scope_departments');
   const recordTypes = parseScopeList(body.scope_record_types, null, 'scope_record_types');
+  const units = body.scope_units === undefined ? [ALL] : parseScopeList(body.scope_units, null, 'scope_units');
   const role = (ROLES as readonly unknown[]).includes(body.role) ? (body.role as Role) : 'supervisor';
-  const scope = new Scope({ id: -1, name: 'preview', username: 'preview', role, isDemo: false, scope: { sites, departments, recordTypes } });
+  const scope = new Scope({ id: -1, name: 'preview', username: 'preview', role, isDemo: false, scope: { sites, departments, recordTypes, units } }, ctx.db);
   const count = (table: string, alias: string, apply: (w: Where) => void) => {
     const w = new Where();
     apply(w);
@@ -166,22 +178,31 @@ export function scopePreview(ctx: Ctx, body: Record<string, unknown>) {
   res.transaction = scope.canType('transaction')
     ? count('transactions', 't', (w) => {
         scope.applySite(w, 't.site_id');
+        scope.applyUnit(w, 't.org_unit_id');
         scope.applyDept(w, 't.department_id');
       })
     : null;
-  res.deliverable = scope.canType('deliverable') ? count('deliverables', 'd', (w) => scope.applyMultiSite(w, 'deliverable_sites', 'deliverable_id', 'd.id')) : null;
+  res.deliverable = scope.canType('deliverable') ? count('deliverables', 'd', (w) => {
+        scope.applyMultiSite(w, 'deliverable_sites', 'deliverable_id', 'd.id');
+        scope.applyUnit(w, 'd.org_unit_id');
+      }) : null;
   res.attendance = scope.canType('attendance')
-    ? count('attendance', 'a', (w) => {
-        w.add('EXISTS (SELECT 1 FROM employees e WHERE e.id = a.employee_id AND ' + (scope.siteIds ? (scope.siteIds.length ? `e.site_id IN (${scope.siteIds.map(() => '?').join(',')})` : '0') : '1') + ')', ...(scope.siteIds ?? []));
+    ? count('attendance a JOIN employees e ON e.id = a.employee_id JOIN positions p ON p.id = e.position_id', '', (w) => {
+        scope.applySite(w, 'e.site_id');
+        scope.applyUnit(w, 'p.org_unit_id');
       })
     : null;
   res.observation = scope.canType('observation')
     ? count('observations', 'o', (w) => {
         scope.applySite(w, 'o.site_id');
+        scope.applyUnit(w, 'o.org_unit_id');
         scope.applyDept(w, 'o.department_id');
       })
     : null;
-  res.fact = scope.canType('fact') ? count('facts', 'f', (w) => scope.applyMultiSite(w, 'fact_sites', 'fact_id', 'f.id')) : null;
+  res.fact = scope.canType('fact') ? count('facts', 'f', (w) => {
+        scope.applyMultiSite(w, 'fact_sites', 'fact_id', 'f.id');
+        scope.applyUnit(w, 'f.org_unit_id');
+      }) : null;
   return { counts: res, note: role === 'executor' ? 'دور «منفذ» يرى فقط السجلات المسندة إليه ضمن هذا النطاق' : null };
 }
 
@@ -229,7 +250,7 @@ export function listPositions(ctx: Ctx) {
   requireAdmin(ctx);
   return all<Record<string, unknown>>(
     ctx.db,
-    `SELECT p.*, s.name AS site_name,
+    `SELECT p.*, s.name AS site_name, (SELECT ou.name FROM org_units ou WHERE ou.id = p.org_unit_id) AS org_unit_name,
       (SELECT COUNT(*) FROM employees e WHERE e.position_id = p.id AND e.active = 1 AND e.approval_status = 'approved') AS approved_occupied
      FROM positions p LEFT JOIN sites s ON s.id = p.site_id ORDER BY p.site_id IS NOT NULL, p.site_id, p.category, p.title`,
   );
@@ -246,6 +267,11 @@ export function updatePosition(ctx: Ctx, id: number, body: Record<string, unknow
     changes.required_count = n;
   }
   for (const k of ['is_key', 'is_loaded', 'count_confirmed'] as const) if (body[k] !== undefined) changes[k] = body[k] ? 1 : 0;
+  if (body.org_unit_id !== undefined) {
+    const u = Number(body.org_unit_id);
+    if (!Number.isInteger(u) || !get(ctx.db, 'SELECT id FROM org_units WHERE id = ? AND active = 1', [u])) throw badRequest('الوحدة التنظيمية غير صالحة', { field: 'org_unit_id' });
+    changes.org_unit_id = u;
+  }
   if (body.title !== undefined) {
     const t = typeof body.title === 'string' ? body.title.trim() : '';
     if (!t) throw badRequest('الحقل «المسمى» مطلوب', { field: 'title' });

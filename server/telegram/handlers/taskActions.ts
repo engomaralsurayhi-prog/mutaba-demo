@@ -37,7 +37,7 @@ export async function handleTxAction(deps: TelegramDeps, ctx: Ctx, chatId: strin
     }
     case 'transfer': {
       if (!p.assign) return TEXT.notAllowed;
-      const people = assigneesForSite(deps.db, r.site_id, r.owner_id, r.department_id).slice(0, 30);
+      const people = assigneesForSite(deps.db, r.site_id, r.owner_id, r.department_id, r.org_unit_id).slice(0, 30);
       if (!people.length) return 'لا يوجد مستخدم آخر متاح لهذا الموقع.';
       const markup = inline([...people.map((u) => [cb(shortName(u.name), `tt:${id}:${u.id}`)]), [cb('رجوع', `tx:${id}`)]]);
       await deps.transport.edit(chatId, messageId, `${txCard(deps, r)}\n\n${TEXT.askTransfer}`, markup);
@@ -58,7 +58,7 @@ export async function handleStatusPick(deps: TelegramDeps, ctx: Ctx, chatId: str
 export async function handleTransferPick(deps: TelegramDeps, ctx: Ctx, chatId: string, messageId: number, id: number, ownerId: number): Promise<string> {
   const r = getTransaction(ctx, id);
   if (!txPermissions(ctx, r).assign) return TEXT.notAllowed;
-  if (!assigneesForSite(deps.db, r.site_id, null, r.department_id).some((u) => u.id === ownerId)) return 'المستخدم المختار غير متاح لهذا الموقع.';
+  if (!assigneesForSite(deps.db, r.site_id, null, r.department_id, r.org_unit_id).some((u) => u.id === ownerId)) return 'المستخدم المختار غير متاح لهذا الموقع.';
   transactionAction(ctx, id, 'transfer', { owner_id: ownerId });
   await showTxCard(deps, ctx, chatId, id, messageId);
   return TEXT.transferred;

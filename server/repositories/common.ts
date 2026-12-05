@@ -1,9 +1,9 @@
 import type { Request } from 'express';
 import { PERIODS, type Period } from '../../shared/domain';
 import type { AuthUser } from '../auth/session';
-import { all, type DB } from '../db/connection';
+import { all, get, type DB } from '../db/connection';
 import { periodRange, today, type Range } from '../lib/dates';
-import { qs } from '../lib/http';
+import { badRequest, forbidden, qs } from '../lib/http';
 import { Scope } from '../scope/scope';
 
 /** Request context passed to every repository function. */
@@ -15,7 +15,33 @@ export interface Ctx {
 }
 
 export function makeCtx(db: DB, user: AuthUser): Ctx {
-  return { db, user, scope: new Scope(user), today: today() };
+  return { db, user, scope: new Scope(user, db), today: today() };
+}
+
+/**
+ * The owning org unit of a new record: the requested one (must be active and inside the user's unit
+ * scope), else the user's own unit, else the top of their scope. Never a unit outside the scope.
+ */
+export function resolveOrgUnit(ctx: Ctx, requested: unknown): number {
+  if (requested !== undefined && requested !== null && requested !== '') {
+    const id = Number(requested);
+    const u = Number.isInteger(id) ? get<{ id: number; active: number }>(ctx.db, 'SELECT id, active FROM org_units WHERE id = ?', [id]) : undefined;
+    if (!u || !u.active) throw badRequest('الوحدة التنظيمية غير صالحة', { field: 'org_unit_id' });
+    if (!ctx.scope.allowsUnit(id)) throw forbidden('الوحدة التنظيمية خارج نطاق صلاحيتك');
+    return id;
+  }
+  const home = ctx.user.orgUnitId;
+  const active = (id: number) => !!get(ctx.db, 'SELECT 1 FROM org_units WHERE id = ? AND active = 1', [id]);
+  if (home && ctx.scope.allowsUnit(home) && active(home)) return home;
+  const ids = ctx.scope.unitIds;
+  if (ids === null) {
+    const root = get<{ id: number }>(ctx.db, 'SELECT id FROM org_units WHERE parent_id IS NULL ORDER BY sort, id LIMIT 1');
+    if (root) return root.id;
+  } else {
+    const first = ctx.user.scope.units.map(Number).find((n) => ids.includes(n) && active(n));
+    if (first) return first;
+  }
+  throw forbidden('لا توجد وحدة تنظيمية ضمن نطاق صلاحيتك');
 }
 
 /** Inlines a validated ISO date as an SQL literal (dates are always server-generated). */
@@ -27,6 +53,8 @@ export function lit(date: string): string {
 export interface ListQuery {
   q?: string;
   site?: string;
+  /** Global org-unit filter (unit id as digits): the unit and its sub-units. */
+  unit?: string;
   period: Period;
   range: Range | null;
   status?: string;
@@ -53,6 +81,7 @@ export function parseListQuery(req: Request, ref: string = today()): ListQuery {
   return {
     q: qs(req, 'q'),
     site: site && site !== 'all' ? site : undefined,
+    unit: /^[1-9]\d{0,8}$/.test(qs(req, 'unit') ?? '') ? qs(req, 'unit') : undefined,
     period,
     range: periodRange(period, ref),
     status: qs(req, 'status'),

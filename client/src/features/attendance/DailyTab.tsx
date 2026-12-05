@@ -279,7 +279,7 @@ const CELL: Record<string, { short: string; cls: string }> = {
 function AttendanceGrid({ onOpen }: { onOpen: (id: number) => void }) {
   const { params } = useUrlParams();
   const to = params.to ?? undefined;
-  const q = useQuery({ queryKey: ['/attendance/grid', params.site, to], queryFn: () => apiGet<GridData>('/attendance/grid', { site: params.site, to }) });
+  const q = useQuery({ queryKey: ['/attendance/grid', params.site, params.unit, to], queryFn: () => apiGet<GridData>('/attendance/grid', { site: params.site, unit: params.unit, to }) });
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   if (!q.data)
     return (

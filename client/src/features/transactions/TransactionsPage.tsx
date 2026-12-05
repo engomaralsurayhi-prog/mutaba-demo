@@ -25,7 +25,7 @@ import { Button, Card, ErrorState, KeyValue, LoadingRegion, PageHeader, Skeleton
 import { apiGet, apiSend } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { fmtDate } from '../../lib/format';
-import { useReference } from '../../lib/reference';
+import { unitField, useReference } from '../../lib/reference';
 import { TX_STATUS_TONE } from '../../lib/tones';
 import { KPI_LABELS, buildChips, useList } from '../../lib/useList';
 
@@ -36,6 +36,7 @@ export interface TxRow {
   type: TxType;
   site_id: string;
   site_name: string;
+  org_unit_name: string | null;
   department_id: number | null;
   department_name: string | null;
   related_party: string | null;
@@ -103,7 +104,7 @@ export function TxDue({ r }: { r: TxRow }) {
 export function TransactionsPage() {
   const list = useList<TxRow>('/transactions');
   const ref = useReference();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const [action, setAction] = useState<ActionSpec | null>(null);
   const p = list.params;
 
@@ -156,7 +157,7 @@ export function TransactionsPage() {
     status: { label: 'الحالة', values: TX_STATUS_LABELS },
     priority: { label: 'الأولوية', values: PRIORITY_LABELS },
     owner: { label: 'المسؤول', values: Object.fromEntries((ref.data?.users ?? []).map((u) => [String(u.id), u.name])) },
-    department: { label: 'الإدارة', values: Object.fromEntries((ref.data?.departments ?? []).map((d) => [String(d.id), d.name])) },
+    department: { label: 'المجال', values: Object.fromEntries((ref.data?.departments ?? []).map((d) => [String(d.id), d.name])) },
     overdue: { label: 'متأخرة', values: { '1': 'نعم' } },
     deliverable: { label: 'مرتبطة بمخرج' },
     meeting: { label: 'مرتبطة باجتماع' },
@@ -178,7 +179,8 @@ export function TransactionsPage() {
           options: (ref.data?.sites ?? []).filter((s) => s.allowed).map((s) => ({ value: s.id, label: s.name })),
           defaultValue: p.site ?? '',
         },
-        { name: 'department_id', label: 'الإدارة', type: 'select', options: (ref.data?.departments ?? []).map((d) => ({ value: String(d.id), label: d.name })) },
+        unitField(ref.data, user, p.unit),
+        { name: 'department_id', label: 'المجال', type: 'select', options: (ref.data?.departments ?? []).map((d) => ({ value: String(d.id), label: d.name })) },
         { name: 'related_party', label: 'الجهة ذات العلاقة', type: 'text' },
         { name: 'owner_id', label: 'المسؤول', type: 'user', required: true, roles: ['supervisor', 'executor', 'approver', 'leader'] },
         { name: 'due_date', label: 'الموعد المستهدف', type: 'date', required: true },
@@ -233,7 +235,7 @@ export function TransactionsPage() {
             { key: 'status', label: 'الحالة', options: opts(TX_STATUS_LABELS) },
             { key: 'priority', label: 'الأولوية', options: opts(PRIORITY_LABELS) },
             { key: 'owner', label: 'المسؤول', options: (ref.data?.users ?? []).map((u) => ({ value: String(u.id), label: u.name })) },
-            { key: 'department', label: 'الإدارة', options: (ref.data?.departments ?? []).map((d) => ({ value: String(d.id), label: d.name })) },
+            { key: 'department', label: 'المجال', options: (ref.data?.departments ?? []).map((d) => ({ value: String(d.id), label: d.name })) },
           ]}
           values={p}
           onChange={list.setFilter}
@@ -454,6 +456,7 @@ function TransactionDrawer({ id, onClose, onAction, onOpen }: { id: number; onCl
                 nextStep={r.status === 'completed' ? null : r.next_step}
                 nextParty={r.status === 'completed' ? null : partyText(r)}
                 site={r.site_name}
+                unit={r.org_unit_name}
               />
             </div>
           </DrawerSection>

@@ -19,11 +19,17 @@ import { attachmentsFor, likeParam, limitClause, lit, timelineFor, type Ctx, typ
 
 /* ───────────────────────── scope helpers ───────────────────────── */
 
-function attScope(ctx: Ctx, w: Where, siteCol: string, requested?: string): void {
+/**
+ * Attendance records belong to the unit of their position (the staffing plan line).
+ * `posCol` is the position id column of the row being filtered.
+ */
+function attScope(ctx: Ctx, w: Where, siteCol: string, requested?: string, posCol = 'e.position_id', requestedUnit?: string): void {
   ctx.scope.assertType('attendance');
   // Executors only see records assigned to them; attendance is never assigned → nothing visible.
   if (ctx.scope.assignedOnly) w.add('0');
   ctx.scope.applySite(w, siteCol, requested);
+  const unitExpr = posCol === 'p.id' ? 'p.org_unit_id' : `(SELECT pu.org_unit_id FROM positions pu WHERE pu.id = ${posCol})`;
+  ctx.scope.applyUnit(w, unitExpr, requestedUnit);
 }
 
 /* ───────────────────────── attendance records ───────────────────────── */
@@ -87,7 +93,7 @@ export function attKpiPredicate(kpi: string, today: string): string | null {
 
 export function attWhere(ctx: Ctx, lq: ListQuery): Where {
   const w = new Where();
-  attScope(ctx, w, 'e.site_id', lq.site);
+  attScope(ctx, w, 'e.site_id', lq.site, 'e.position_id', lq.unit);
   const kpiIsToday = lq.kpi?.startsWith('today_');
   if (lq.raw.date && isValidIsoDate(lq.raw.date)) w.add('a.date = ?', lq.raw.date);
   else if (lq.range && !kpiIsToday) w.add('a.date BETWEEN ? AND ?', lq.range.start, lq.range.end);
@@ -210,9 +216,9 @@ export function reviewAbsence(ctx: Ctx, id: number, body: Record<string, unknown
 }
 
 /** Attendance calendar grid: rows = employees, columns = dates. */
-export function attendanceGrid(ctx: Ctx, site: string | undefined, from: string, to: string) {
+export function attendanceGrid(ctx: Ctx, site: string | undefined, from: string, to: string, unit?: string) {
   const w = new Where();
-  attScope(ctx, w, 'e.site_id', site);
+  attScope(ctx, w, 'e.site_id', site, 'e.position_id', unit);
   w.add('e.active = 1');
   const employees = all<{ id: number; name: string; code: string; position_title: string; site_name: string | null }>(
     ctx.db,
@@ -294,11 +300,12 @@ export function previewImport(ctx: Ctx, csvText: string): { rows: ImportRow[]; v
     const date = cell('date');
     const statusRaw = cell('status');
     const errors: string[] = [];
-    const emp = code ? get<{ id: number; name: string; site_id: string | null; active: number }>(ctx.db, 'SELECT id, name, site_id, active FROM employees WHERE code = ?', [code]) : undefined;
+    const emp = code ? get<{ id: number; name: string; site_id: string | null; active: number; org_unit_id: number }>(ctx.db, 'SELECT e.id, e.name, e.site_id, e.active, p.org_unit_id FROM employees e JOIN positions p ON p.id = e.position_id WHERE e.code = ?', [code]) : undefined;
     if (!code) errors.push('رقم الموظف مفقود');
     else if (!emp) errors.push('رقم الموظف غير معروف');
     else if (emp.site_id && !ctx.scope.allowsSite(emp.site_id)) errors.push('الموظف خارج نطاق صلاحيتك');
     else if (!emp.site_id && !ctx.scope.allSites) errors.push('الموظف خارج نطاق صلاحيتك');
+    else if (!ctx.scope.allowsUnit(emp.org_unit_id)) errors.push('الموظف خارج نطاق صلاحيتك');
     if (!isValidIsoDate(date)) errors.push('التاريخ غير صالح (yyyy-mm-dd)');
     else if (date > ctx.today) errors.push('تاريخ مستقبلي');
     const status = STATUS_ALIASES[statusRaw] ?? STATUS_ALIASES[statusRaw.toLowerCase()] ?? null;
@@ -394,7 +401,7 @@ const JUST_SELECT = `SELECT j.*, e.name AS employee_name, e.code AS employee_cod
 
 export function listJustifications(ctx: Ctx, lq: ListQuery): { total: number; rows: JustificationRow[] } {
   const w = new Where();
-  attScope(ctx, w, 'e.site_id', lq.site);
+  attScope(ctx, w, 'e.site_id', lq.site, 'e.position_id', lq.unit);
   if (lq.status && ['pending', 'approved', 'rejected'].includes(lq.status)) w.add('j.status = ?', lq.status);
   if (lq.kpi === 'pending') w.add(`j.status = 'pending'`);
   if (lq.range) w.add('j.from_date <= ? AND j.to_date >= ?', lq.range.end, lq.range.start);
@@ -544,7 +551,7 @@ function redact(ctx: Ctx, e: EmployeeRow): EmployeeRow {
 
 export function listEmployees(ctx: Ctx, lq: ListQuery): { total: number; rows: EmployeeRow[] } {
   const w = new Where();
-  attScope(ctx, w, 'e.site_id', lq.site);
+  attScope(ctx, w, 'e.site_id', lq.site, 'e.position_id', lq.unit);
   if (lq.status && (EMP_APPROVAL as readonly string[]).includes(lq.status)) w.add('e.approval_status = ?', lq.status);
   if (lq.raw.active !== 'all') w.add('e.active = 1');
   if (lq.raw.position) w.add('e.position_id = ?', Number(lq.raw.position));
@@ -634,9 +641,9 @@ export interface PositionCoverage {
   substitute_names: string | null;
 }
 
-function positionCoverage(ctx: Ctx, site: string | undefined): PositionCoverage[] {
+function positionCoverage(ctx: Ctx, site: string | undefined, unit?: string): PositionCoverage[] {
   const w = new Where();
-  attScope(ctx, w, 'p.site_id', site);
+  attScope(ctx, w, 'p.site_id', site, 'p.id', unit);
   return all<PositionCoverage>(
     ctx.db,
     `SELECT p.*,
@@ -664,9 +671,9 @@ export interface SiteCoverage {
 }
 
 /** Coverage = approved occupied ÷ required (criterion #10). Loaded roles ("محمّلة") are excluded from the ratio. */
-export function coverage(ctx: Ctx, site: string | undefined): { sites: SiteCoverage[]; project: SiteCoverage | null } {
+export function coverage(ctx: Ctx, site: string | undefined, unit?: string): { sites: SiteCoverage[]; project: SiteCoverage | null } {
   ctx.scope.assertType('attendance');
-  const positions = positionCoverage(ctx, site);
+  const positions = positionCoverage(ctx, site, unit);
   const sites = all<{ id: string; name: string }>(ctx.db, 'SELECT id, name FROM sites ORDER BY sort').filter(
     (s) => ctx.scope.allowsSite(s.id) && (!site || site === s.id),
   );
@@ -711,7 +718,7 @@ export interface VacancyRow {
 
 export function vacancyWhere(ctx: Ctx, lq: ListQuery): Where {
   const w = new Where();
-  attScope(ctx, w, 'v.site_id', lq.site);
+  attScope(ctx, w, 'v.site_id', lq.site, 'v.position_id', lq.unit);
   w.add('v.filled_date IS NULL');
   if (lq.kpi === 'key_vacancies' || lq.raw.key === '1') w.add('p.is_key = 1');
   if (lq.range) w.add('v.since_date <= ?', lq.range.end);

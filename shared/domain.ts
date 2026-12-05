@@ -36,7 +36,8 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   fact: 'واقعة تعاقدية',
   user: 'مستخدم',
   site: 'موقع',
-  department: 'إدارة',
+  department: 'مجال',
+  org_unit: 'وحدة تنظيمية',
   attachment: 'مرفق',
   comment: 'تعليق',
   session: 'جلسة',
@@ -44,6 +45,16 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   telegram_prefs: 'إعدادات إشعارات تليجرام',
   assistant: 'مساعد المنصة',
   security: 'حدث أمني',
+};
+
+/** Levels of the organisation chart. */
+export const ORG_UNIT_KINDS = ['general', 'office', 'administration', 'section'] as const;
+export type OrgUnitKind = (typeof ORG_UNIT_KINDS)[number];
+export const ORG_UNIT_KIND_LABELS: Record<OrgUnitKind, string> = {
+  general: 'إدارة عامة',
+  office: 'مكتب',
+  administration: 'إدارة',
+  section: 'قسم',
 };
 
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
@@ -300,6 +311,7 @@ export interface UserScope {
   sites: string[]; // ['*'] = all
   departments: string[]; // ['*'] = all (department ids as strings)
   recordTypes: string[]; // ['*'] = all
+  units: string[]; // ['*'] = all; otherwise org unit ids (each covers its sub-units)
 }
 
 export interface SessionUser {
@@ -309,6 +321,7 @@ export interface SessionUser {
   role: Role;
   roleLabel: string;
   scope: UserScope;
+  orgUnitId: number | null;
   isDemo: boolean;
   permissions: Permission[];
 }

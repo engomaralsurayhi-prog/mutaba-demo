@@ -67,6 +67,7 @@ export function transactionsRouter(db: DB): Router {
       next_step: (b.next_step as string) || null,
       notes: (b.notes as string) || null,
       meeting_id: b.meeting_id ? Number(b.meeting_id) : null,
+      org_unit_id: b.org_unit_id ? Number(b.org_unit_id) : null,
     };
     res.status(201).json(createTransaction(ctx, input));
   });

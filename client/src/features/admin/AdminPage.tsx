@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, KeyRound, Minus, Pencil, Plus, ShieldAlert, UserX } from 'lucide-react';
+import { Check, Copy, CornerDownLeft, KeyRound, Minus, Pencil, Plus, ShieldAlert, UserX } from 'lucide-react';
 import { useState } from 'react';
 import {
   POSITION_CATEGORY_LABELS,
@@ -7,6 +7,8 @@ import {
   RECORD_TYPE_LABELS,
   ROLES,
   ROLE_LABELS,
+  ORG_UNIT_KIND_LABELS,
+  type OrgUnitKind,
   type Permission,
   type PositionCategory,
   type Role,
@@ -18,7 +20,7 @@ import { Button, Card, ErrorState, Field, FormError, Input, LoadingRegion, Modal
 import { ApiError, apiGet, apiSend } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { fmtDateTime } from '../../lib/format';
-import { useReference, type Reference } from '../../lib/reference';
+import { unitOptionLabel, useReference, type OrgUnitRef, type Reference } from '../../lib/reference';
 import { useUrlParams } from '../../lib/url';
 
 interface UserRow {
@@ -32,6 +34,8 @@ interface UserRow {
   scope_sites: string;
   scope_departments: string;
   scope_record_types: string;
+  scope_units: string;
+  org_unit_id: number | null;
   last_login: string | null;
   national_id_last4: string | null;
   has_credentials?: number;
@@ -54,6 +58,7 @@ const TABS = [
   { key: 'users', label: 'المستخدمون' },
   { key: 'roles', label: 'الأدوار' },
   { key: 'scopes', label: 'النطاقات' },
+  { key: 'org', label: 'الهيكل التنظيمي' },
   { key: 'lists', label: 'القوائم المرجعية' },
 ];
 
@@ -66,7 +71,7 @@ export function AdminPage() {
   }
   return (
     <div>
-      <PageHeader title="الإدارة" context="إدارة المستخدمين وأدوارهم والمواقع المسموحة لكل منهم، والقوائم المرجعية." />
+      <PageHeader title="الإدارة" context="إدارة المستخدمين وأدوارهم ونطاقاتهم، والهيكل التنظيمي، والقوائم المرجعية." />
       <Card>
         <div className="px-4 pt-2">
           <Tabs label="أقسام الإدارة" tabs={TABS} value={tab} onChange={(v) => set({ tab: v === 'users' ? null : v })} />
@@ -74,14 +79,16 @@ export function AdminPage() {
         {tab === 'users' && <UsersTab />}
         {tab === 'roles' && <RolesTab />}
         {tab === 'scopes' && <ScopesTab />}
+        {tab === 'org' && <OrgTab />}
         {tab === 'lists' && <ListsTab />}
       </Card>
     </div>
   );
 }
 
-function scopeText(list: string[], ref: Reference | undefined, kind: 'sites' | 'departments' | 'types'): string {
+function scopeText(list: string[], ref: Reference | undefined, kind: 'sites' | 'departments' | 'types' | 'units'): string {
   if (list.includes('*')) return 'الكل';
+  if (kind === 'units') return list.map((u) => ref?.units.find((x) => String(x.id) === u)?.name ?? u).join('، ');
   if (kind === 'sites') return list.map((s) => ref?.sites.find((x) => x.id === s)?.name ?? s).join('، ');
   if (kind === 'departments') return list.map((d) => ref?.departments.find((x) => String(x.id) === d)?.name ?? d).join('، ');
   return list.map((t) => RECORD_TYPE_LABELS[t as keyof typeof RECORD_TYPE_LABELS] ?? t).join('، ');
@@ -145,7 +152,7 @@ function UsersTab() {
           <table className="w-full text-sm">
             <thead className="bg-surface-subtle text-xs text-muted">
               <tr>
-                {['الاسم', 'الحساب', 'الدور', 'المواقع', 'الإدارات', 'أنواع السجلات', 'تليجرام', 'الدخول', 'الحالة', 'آخر دخول', ''].map((h) => (
+                {['الاسم', 'الحساب', 'الدور', 'الوحدة التنظيمية', 'المواقع', 'المجالات', 'أنواع السجلات', 'تليجرام', 'الدخول', 'الحالة', 'آخر دخول', ''].map((h) => (
                   <th key={h} scope="col" className="h-11 px-3 text-right font-semibold">
                     {h}
                   </th>
@@ -164,6 +171,10 @@ function UsersTab() {
                     <span className="block text-xs text-muted">{u.national_id_last4 ? `هوية ••••${u.national_id_last4}` : 'بلا هوية مرتبطة'}</span>
                   </td>
                   <td className="px-3 py-2">{ROLE_LABELS[u.role]}</td>
+                  <td className="px-3 py-2 text-xs">
+                    {ref.data?.units.find((x) => x.id === u.org_unit_id)?.name ?? '—'}
+                    <span className="block text-muted">النطاق: {scopeText(parse(u.scope_units), ref.data, 'units')}</span>
+                  </td>
                   <td className="px-3 py-2 text-xs">{scopeText(parse(u.scope_sites), ref.data, 'sites')}</td>
                   <td className="px-3 py-2 text-xs">{scopeText(parse(u.scope_departments), ref.data, 'departments')}</td>
                   <td className="px-3 py-2 text-xs">{scopeText(parse(u.scope_record_types), ref.data, 'types')}</td>
@@ -270,6 +281,50 @@ function MultiCheck({ legend, options, value, onChange }: { legend: string; opti
   );
 }
 
+// Static classes: the CSP forbids inline style attributes, and Tailwind only emits classes it can see.
+const TREE_INDENT = ['ps-3', 'ps-10', 'ps-16', 'ps-22'];
+const PICKER_INDENT = ['ps-0', 'ps-5', 'ps-10', 'ps-15'];
+
+/** Unit scope: each checked unit covers everything under it, so its sub-units show as included. */
+function UnitScopePicker({ units, value, onChange }: { units: OrgUnitRef[]; value: string[]; onChange: (v: string[]) => void }) {
+  const all = value.includes('*');
+  const byId = new Map(units.map((u) => [u.id, u]));
+  const coveredByAncestor = (u: OrgUnitRef) => {
+    for (let p = u.parent_id; p != null; p = byId.get(p)?.parent_id ?? null) if (value.includes(String(p))) return true;
+    return false;
+  };
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-1 text-sm font-medium">
+        نطاق الوحدات التنظيمية <span className="text-danger">*</span>
+      </legend>
+      <p className="text-xs text-muted">اختيار وحدة يشمل كل ما تحتها في الهيكل.</p>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={all} onChange={(e) => onChange(e.target.checked ? ['*'] : [])} />
+        كل الوحدات
+      </label>
+      <div className="max-h-56 overflow-y-auto rounded-sm border border-border p-2">
+        {units.map((u) => {
+          const inherited = !all && coveredByAncestor(u);
+          return (
+            <label key={u.id} className={cx('flex items-center gap-2 py-0.5 text-sm', PICKER_INDENT[Math.min(u.depth, 3)], (all || inherited) && 'text-disabled')}>
+              <input
+                type="checkbox"
+                disabled={all || inherited}
+                className="size-4 accent-[var(--color-primary)]"
+                checked={all || inherited || value.includes(String(u.id))}
+                onChange={(e) => onChange(e.target.checked ? [...value, String(u.id)] : value.filter((x) => x !== String(u.id)))}
+              />
+              {u.name}
+              {!u.active && <span className="text-xs text-muted">(معطّلة)</span>}
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
 function UserForm({ user, onClose }: { user: UserRow | null; onClose: () => void }) {
   const ref = useReference();
   const qc = useQueryClient();
@@ -284,13 +339,16 @@ function UserForm({ user, onClose }: { user: UserRow | null; onClose: () => void
   const [sites, setSites] = useState<string[]>(user ? parse(user.scope_sites) : ['*']);
   const [depts, setDepts] = useState<string[]>(user ? parse(user.scope_departments) : ['*']);
   const [types, setTypes] = useState<string[]>(user ? parse(user.scope_record_types) : ['*']);
+  const [units, setUnits] = useState<string[]>(user ? parse(user.scope_units) : ['*']);
+  const [homeUnit, setHomeUnit] = useState<string>(user?.org_unit_id ? String(user.org_unit_id) : '');
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const preview = useQuery({
-    queryKey: ['scope-preview', role, sites, depts, types],
-    queryFn: () => apiSend<{ counts: Record<string, number | null>; note: string | null }>('POST', '/admin/scope-preview', { role, scope_sites: sites, scope_departments: depts, scope_record_types: types }),
-    enabled: sites.length > 0 && depts.length > 0 && types.length > 0,
+    queryKey: ['scope-preview', role, sites, depts, types, units],
+    queryFn: () =>
+      apiSend<{ counts: Record<string, number | null>; note: string | null }>('POST', '/admin/scope-preview', { role, scope_sites: sites, scope_departments: depts, scope_record_types: types, scope_units: units }),
+    enabled: sites.length > 0 && depts.length > 0 && types.length > 0 && units.length > 0,
   });
 
   const scopeChanged =
@@ -298,13 +356,24 @@ function UserForm({ user, onClose }: { user: UserRow | null; onClose: () => void
     user.role !== role ||
     JSON.stringify(parse(user.scope_sites)) !== JSON.stringify(sites) ||
     JSON.stringify(parse(user.scope_departments)) !== JSON.stringify(depts) ||
-    JSON.stringify(parse(user.scope_record_types)) !== JSON.stringify(types);
+    JSON.stringify(parse(user.scope_record_types)) !== JSON.stringify(types) ||
+    JSON.stringify(parse(user.scope_units)) !== JSON.stringify(units);
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      const body: Record<string, unknown> = { name, username, role, active, scope_sites: sites, scope_departments: depts, scope_record_types: types };
+      const body: Record<string, unknown> = {
+        name,
+        username,
+        role,
+        active,
+        scope_sites: sites,
+        scope_departments: depts,
+        scope_record_types: types,
+        scope_units: units,
+        org_unit_id: homeUnit || null,
+      };
       if (clearNid) body.national_id = '';
       else if (nationalId.trim()) body.national_id = nationalId.trim();
       if (user) await apiSend('PATCH', `/admin/users/${user.id}`, body);
@@ -398,8 +467,23 @@ function UserForm({ user, onClose }: { user: UserRow | null; onClose: () => void
             حساب نشط
           </label>
         </div>
+        <Field label="الوحدة التنظيمية للمستخدم" hint="ما ينشئه المستخدم يُنسب إلى وحدته افتراضياً">
+          {(id, d) => (
+            <Select id={id} aria-describedby={d} value={homeUnit} onChange={(e) => setHomeUnit(e.target.value)}>
+              <option value="">— غير محددة —</option>
+              {(ref.data?.units ?? [])
+                .filter((u) => u.active || String(u.id) === homeUnit)
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {unitOptionLabel(u)}
+                  </option>
+                ))}
+            </Select>
+          )}
+        </Field>
+        <UnitScopePicker units={ref.data?.units ?? []} value={units} onChange={setUnits} />
         <MultiCheck legend="المواقع" options={(ref.data?.sites ?? []).map((s) => ({ value: s.id, label: s.name }))} value={sites} onChange={setSites} />
-        <MultiCheck legend="الإدارات" options={(ref.data?.departments ?? []).map((d) => ({ value: String(d.id), label: d.name }))} value={depts} onChange={setDepts} />
+        <MultiCheck legend="المجالات" options={(ref.data?.departments ?? []).map((d) => ({ value: String(d.id), label: d.name }))} value={depts} onChange={setDepts} />
         <MultiCheck legend="أنواع السجلات" options={RECORD_TYPES.map((t) => ({ value: t, label: RECORD_TYPE_LABELS[t] }))} value={types} onChange={setTypes} />
         <div className="rounded-sm border border-border bg-surface-subtle p-3 text-sm" aria-live="polite">
           <p className="mb-2 font-semibold">معاينة النطاق — السجلات التي يمكن الوصول إليها</p>
@@ -412,7 +496,7 @@ function UserForm({ user, onClose }: { user: UserRow | null; onClose: () => void
               ))}
             </ul>
           ) : (
-            <p className="text-muted">حدد المواقع والإدارات وأنواع السجلات لعرض المعاينة.</p>
+            <p className="text-muted">حدد الوحدات والمواقع والمجالات وأنواع السجلات لعرض المعاينة.</p>
           )}
           {preview.data?.note && <p className="mt-2 text-xs text-muted">{preview.data.note}</p>}
         </div>
@@ -489,7 +573,7 @@ function ScopesTab() {
   const users = useQuery({ queryKey: ['/admin/users'], queryFn: () => apiGet<UserRow[]>('/admin/users') });
   return (
     <div className="p-4">
-      <p className="mb-4 text-sm text-muted">لكل مستخدم نطاق = المواقع × الإدارات × أنواع السجلات. يُطبَّق في الخادم على كل استعلام وكل طلب مباشر بالرقم، وأي سجل خارج النطاق يُعامل كغير موجود.</p>
+      <p className="mb-4 text-sm text-muted">لكل مستخدم نطاق = الوحدات التنظيمية × المواقع × المجالات × أنواع السجلات. يُطبَّق في الخادم على كل استعلام وكل طلب مباشر بالرقم، وأي سجل خارج النطاق يُعامل كغير موجود.</p>
       <div className="grid gap-3 md:grid-cols-2">
         {users.data?.map((u) => (
           <div key={u.id} className="rounded-md border border-border p-3">
@@ -497,9 +581,11 @@ function ScopesTab() {
               {u.name} <span className="text-xs text-muted">— {ROLE_LABELS[u.role]}</span>
             </p>
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+              <dt className="text-muted">الوحدات</dt>
+              <dd>{scopeText(parse(u.scope_units), ref.data, 'units')}</dd>
               <dt className="text-muted">المواقع</dt>
               <dd>{scopeText(parse(u.scope_sites), ref.data, 'sites')}</dd>
-              <dt className="text-muted">الإدارات</dt>
+              <dt className="text-muted">المجالات</dt>
               <dd>{scopeText(parse(u.scope_departments), ref.data, 'departments')}</dd>
               <dt className="text-muted">أنواع السجلات</dt>
               <dd>{scopeText(parse(u.scope_record_types), ref.data, 'types')}</dd>
@@ -565,7 +651,7 @@ function ListsTab() {
       </section>
       <section>
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-base font-semibold">الإدارات</h2>
+          <h2 className="text-base font-semibold">المجالات</h2>
           <Button
             size="sm"
             icon={<Plus className="size-4" aria-hidden />}
@@ -659,6 +745,133 @@ function ListsTab() {
         </div>
       </section>
       <ActionDialog spec={action} onClose={() => setAction(null)} />
+    </div>
+  );
+}
+
+/* ───────────────────────── organisation chart ───────────────────────── */
+
+const KIND_OPTIONS = (Object.keys(ORG_UNIT_KIND_LABELS) as OrgUnitKind[]).filter((k) => k !== 'general').map((k) => ({ value: k, label: ORG_UNIT_KIND_LABELS[k] }));
+
+function OrgTab() {
+  const ref = useReference();
+  const q = useQuery({
+    queryKey: ['/admin/org-units'],
+    queryFn: () => apiGet<{ units: OrgUnitRef[]; usage: Record<string, { users: number; records: number }> }>('/admin/org-units'),
+  });
+  const [action, setAction] = useState<ActionSpec | null>(null);
+  const qc = useQueryClient();
+  const units = q.data?.units ?? [];
+  const sites = (ref.data?.sites ?? []).map((s) => ({ value: s.id, label: s.name }));
+  const done = () => qc.invalidateQueries();
+  const parentOptions = (exclude?: OrgUnitRef) => {
+    // A unit cannot move under itself or one of its sub-units.
+    const banned = new Set<number>();
+    if (exclude) {
+      banned.add(exclude.id);
+      for (const u of units) if (u.parent_id != null && banned.has(u.parent_id)) banned.add(u.id);
+    }
+    return units.filter((u) => u.active && !banned.has(u.id)).map((u) => ({ value: String(u.id), label: unitOptionLabel(u) }));
+  };
+
+  const add = (parent: OrgUnitRef) =>
+    setAction({
+      title: `وحدة جديدة تحت «${parent.name}»`,
+      confirmLabel: 'إضافة',
+      successMessage: 'أُضيفت الوحدة',
+      fields: [
+        { name: 'name', label: 'الاسم', type: 'text', required: true },
+        { name: 'kind', label: 'المستوى', type: 'select', required: true, options: KIND_OPTIONS, defaultValue: parent.kind === 'general' ? 'administration' : 'section' },
+        { name: 'site_id', label: 'الموقع المرتبط (للإدارات الميدانية)', type: 'select', options: sites, defaultValue: parent.site_id ?? '' },
+      ],
+      submit: async (v) => {
+        await apiSend('POST', '/admin/org-units', { ...v, parent_id: parent.id });
+        await done();
+      },
+    });
+
+  const edit = (u: OrgUnitRef) =>
+    setAction({
+      title: `تعديل «${u.name}»`,
+      confirmLabel: 'حفظ',
+      successMessage: 'حُفظت التعديلات',
+      summary: 'نقل الوحدة ينقل معها وحداتها الفرعية وسجلاتها. يُسجَّل كل تعديل في سجل التدقيق.',
+      fields: [
+        { name: 'name', label: 'الاسم', type: 'text', required: true, defaultValue: u.name },
+        ...(u.parent_id == null
+          ? []
+          : ([
+              { name: 'kind', label: 'المستوى', type: 'select', required: true, options: KIND_OPTIONS, defaultValue: u.kind },
+              { name: 'parent_id', label: 'تتبع لـ', type: 'select', required: true, options: parentOptions(u), defaultValue: String(u.parent_id) },
+              { name: 'site_id', label: 'الموقع المرتبط', type: 'select', options: sites, defaultValue: u.site_id ?? '' },
+            ] as ActionSpec['fields'])),
+      ],
+      submit: async (v) => {
+        await apiSend('PATCH', `/admin/org-units/${u.id}`, v);
+        await done();
+      },
+    });
+
+  const toggle = (u: OrgUnitRef) =>
+    setAction({
+      title: u.active ? `تعطيل «${u.name}»` : `تفعيل «${u.name}»`,
+      confirmLabel: u.active ? 'تعطيل' : 'تفعيل',
+      variant: u.active ? 'danger' : 'primary',
+      successMessage: u.active ? 'عُطّلت الوحدة' : 'فُعّلت الوحدة',
+      summary: u.active ? 'لا تُحذف الوحدة ولا سجلاتها؛ تبقى السجلات ظاهرة لمن في نطاقه، ولا تُنشأ سجلات جديدة فيها.' : undefined,
+      fields: [],
+      submit: async () => {
+        await apiSend('PATCH', `/admin/org-units/${u.id}`, { active: !u.active });
+        await done();
+      },
+    });
+
+  return (
+    <div className="p-4">
+      <p className="mb-4 text-sm text-muted">
+        الهيكل التنظيمي للإدارة العامة. كل سجل ينتمي لوحدة واحدة، ونطاق المستخدم بالوحدات يشمل الوحدة وكل ما تحتها. الأسماء قابلة للتعديل هنا ولا تُكتب في الكود.
+      </p>
+      {q.isLoading && (
+        <LoadingRegion>
+          <Skeleton className="h-48" />
+        </LoadingRegion>
+      )}
+      {q.error && <ErrorState error={q.error} onRetry={() => q.refetch()} />}
+      {q.data && (
+        <ul className="rounded-md border border-border">
+          {units.map((u) => {
+            const use = q.data.usage[String(u.id)];
+            return (
+              <li key={u.id} className={cx('flex flex-wrap items-center gap-2 border-t border-border py-2 pe-3 first:border-t-0', TREE_INDENT[Math.min(u.depth, 3)], !u.active && 'bg-surface-subtle text-muted')}>
+                {u.depth > 0 && <CornerDownLeft className="size-4 text-muted" aria-hidden />}
+                <span className={cx(u.depth === 0 ? 'font-semibold' : 'font-medium')}>{u.name}</span>
+                <Badge tone="neutral" icon={null}>{ORG_UNIT_KIND_LABELS[u.kind]}</Badge>
+                {u.site_id && <span className="text-xs text-muted">{ref.data?.sites.find((s) => s.id === u.site_id)?.name}</span>}
+                {!u.active && <Badge tone="warning">معطّلة</Badge>}
+                <span className="text-xs text-muted">
+                  <span className="num">{use?.users ?? 0}</span> مستخدم · <span className="num">{use?.records ?? 0}</span> سجل
+                </span>
+                <span className="mr-auto flex gap-1">
+                  {u.active ? (
+                    <Button size="sm" onClick={() => add(u)} aria-label={`إضافة وحدة تحت ${u.name}`}>
+                      <Plus className="size-4" aria-hidden /> وحدة فرعية
+                    </Button>
+                  ) : null}
+                  <Button size="sm" onClick={() => edit(u)} aria-label={`تعديل ${u.name}`}>
+                    <Pencil className="size-4" aria-hidden /> تعديل
+                  </Button>
+                  {u.parent_id != null && (
+                    <Button size="sm" variant={u.active ? 'danger-outline' : 'secondary'} onClick={() => toggle(u)}>
+                      {u.active ? 'تعطيل' : 'تفعيل'}
+                    </Button>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {action && <ActionDialog spec={action} onClose={() => setAction(null)} />}
     </div>
   );
 }

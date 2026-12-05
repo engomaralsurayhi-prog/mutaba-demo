@@ -13,7 +13,7 @@ import { all, get, run, scalar, tx } from '../db/connection';
 import { isValidIsoDate, nowIso } from '../lib/dates';
 import { badRequest, conflict, forbidden, notFound } from '../lib/http';
 import { Where } from '../scope/scope';
-import { attachmentsFor, commentsFor, likeParam, limitClause, lit, nextRef, timelineFor, type Ctx, type ListQuery } from './common';
+import { attachmentsFor, commentsFor, likeParam, limitClause, lit, nextRef, resolveOrgUnit, timelineFor, type Ctx, type ListQuery } from './common';
 import { addComment, insertTransaction, patchTransaction, reviewDueDate } from './transactions';
 import { enqueueDeliverableNotice } from '../telegram/outbox';
 
@@ -41,6 +41,8 @@ export interface DeliverableRow {
   approved_by: number | null;
   approved_by_name: string | null;
   approval_decision: string | null;
+  org_unit_id: number;
+  org_unit_name: string | null;
   site_ids: string; // comma separated
   site_names: string;
   is_overdue: number;
@@ -76,6 +78,7 @@ function selectSql(today: string): string {
   const T = lit(today);
   return `SELECT d.*, ${SUB} AS submission_due, ${stageExpr(today)} AS stage,
     ru.name AS reviewer_name, au.name AS approver_name, abu.name AS approved_by_name,
+    (SELECT ou.name FROM org_units ou WHERE ou.id = d.org_unit_id) AS org_unit_name,
     (SELECT group_concat(site_id, ',') FROM (SELECT ds.site_id FROM deliverable_sites ds WHERE ds.deliverable_id = d.id ORDER BY ds.site_id)) AS site_ids,
     (SELECT group_concat(name, '، ') FROM (SELECT s.name FROM deliverable_sites ds JOIN sites s ON s.id = ds.site_id WHERE ds.deliverable_id = d.id ORDER BY s.sort)) AS site_names,
     CASE WHEN ${dlOverdueExpr(today)} THEN 1 ELSE 0 END AS is_overdue,
@@ -140,16 +143,17 @@ export function dlKpiPredicate(kpi: string, today: string): string | null {
   }
 }
 
-function scopeWhere(ctx: Ctx, requestedSite?: string): Where {
+function scopeWhere(ctx: Ctx, requestedSite?: string, requestedUnit?: string): Where {
   ctx.scope.assertType('deliverable');
   const w = new Where();
   ctx.scope.applyMultiSite(w, 'deliverable_sites', 'deliverable_id', 'd.id', requestedSite);
+  ctx.scope.applyUnit(w, 'd.org_unit_id', requestedUnit);
   if (ctx.scope.assignedOnly) w.add('(d.reviewer_id = ? OR d.approver_id = ?)', ctx.user.id, ctx.user.id);
   return w;
 }
 
 export function dlWhere(ctx: Ctx, lq: ListQuery): Where {
-  const w = scopeWhere(ctx, lq.site);
+  const w = scopeWhere(ctx, lq.site, lq.unit);
   if (lq.range) w.add(`(d.status <> 'approved' OR d.approved_date >= ?)`, lq.range.start);
   const stage = lq.status ?? lq.tab;
   if (stage && stage !== 'all' && (DL_STAGES as readonly string[]).includes(stage)) w.add(`${stageExpr(ctx.today)} = ?`, stage);
@@ -281,6 +285,7 @@ export function deliverableDetail(ctx: Ctx, id: number) {
 function snapshot(r: DeliverableRow): Record<string, unknown> {
   return {
     name: r.name,
+    org_unit_id: r.org_unit_id,
     type: r.type,
     periodicity: r.periodicity,
     clause_ref: r.clause_ref,
@@ -349,6 +354,7 @@ export function createDeliverable(ctx: Ctx, body: Record<string, unknown>): Deli
   const sites = Array.isArray(body.sites) ? body.sites.map(String) : [];
   if (!sites.length) throw badRequest('يلزم اختيار موقع واحد على الأقل', { field: 'sites' });
   for (const s of sites) if (!ctx.scope.allowsSite(s)) throw forbidden('الموقع خارج نطاق صلاحيتك');
+  const unitId = resolveOrgUnit(ctx, body.org_unit_id);
   const reviewerId = body.reviewer_id ? Number(body.reviewer_id) : null;
   const approverId = body.approver_id ? Number(body.approver_id) : null;
   assertUserRole(ctx, reviewerId, ['supervisor', 'approver'], 'reviewer_id');
@@ -358,8 +364,8 @@ export function createDeliverable(ctx: Ctx, body: Record<string, unknown>): Deli
     const ref = nextRef(ctx.db, 'deliverables', 'DL', ctx.today.slice(0, 4));
     const { id } = run(
       ctx.db,
-      `INSERT INTO deliverables (ref, name, type, periodicity, clause_ref, submitter_name, reviewer_id, approver_id, approval_due, schedule_source, status, created_by, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?, 'pending', ?,?,?)`,
+      `INSERT INTO deliverables (ref, name, type, periodicity, clause_ref, submitter_name, reviewer_id, approver_id, approval_due, schedule_source, status, created_by, created_at, updated_at, org_unit_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?, 'pending', ?,?,?,?)`,
       [
         ref,
         name,
@@ -374,6 +380,7 @@ export function createDeliverable(ctx: Ctx, body: Record<string, unknown>): Deli
         ctx.user.id,
         now,
         now,
+        unitId,
       ],
     );
     for (const s of sites) run(ctx.db, 'INSERT INTO deliverable_sites (deliverable_id, site_id) VALUES (?,?)', [id, s]);
@@ -448,6 +455,7 @@ export function deliverableAction(ctx: Ctx, id: number, action: string, body: Re
             subject: `مراجعة المخرج «${r.name}» — الإصدار ${version}`,
             type: 'internal',
             site_id: reviewSite(ctx, r),
+            org_unit_id: r.org_unit_id,
             related_party: 'الطرف الثاني',
             received_date: receivedDate,
             due_date: reviewDueDate(ctx.today, r.approval_due),

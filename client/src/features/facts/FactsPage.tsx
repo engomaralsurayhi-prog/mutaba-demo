@@ -14,6 +14,7 @@ import { Button, Card, ErrorState, KeyValue, LoadingRegion, PageHeader, Skeleton
 import { apiGet, apiSend } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { daysText, fmtDate, fmtDateTime } from '../../lib/format';
+import { unitField, useReference } from '../../lib/reference';
 import { FACT_STATUS_TONE } from '../../lib/tones';
 import { KPI_LABELS, buildChips, useList } from '../../lib/useList';
 
@@ -36,6 +37,7 @@ interface FactRow {
   created_at: string;
   updated_at: string;
   site_names: string;
+  org_unit_name: string | null;
   evidence_count: number;
 }
 
@@ -62,7 +64,8 @@ const EVIDENCE_LABEL: Record<string, string> = { deliverable: 'مخرج', observ
 
 export function FactsPage() {
   const list = useList<FactRow>('/facts');
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  const ref = useReference();
   const [action, setAction] = useState<ActionSpec | null>(null);
   const p = list.params;
 
@@ -91,6 +94,7 @@ export function FactsPage() {
         { name: 'start_date', label: 'تاريخ البدء', type: 'date', required: true },
         { name: 'end_date', label: 'تاريخ الانتهاء (اتركه فارغاً إن كانت مستمرة)', type: 'date' },
         { name: 'sites', label: 'المواقع', type: 'multisite', required: true },
+        unitField(ref.data, user, p.unit),
         { name: 'repetition_note', label: 'ملاحظة معيار التكرار', type: 'text', hint: 'معيار التكرار غير محدد في المستند — يحتاج إلى حسم' },
       ],
       submit: async (v) => {
@@ -290,6 +294,7 @@ function FactDrawer({ id, onClose, onAction }: { id: number; onClose: () => void
                 {r.ongoing ? ' (حتى اليوم)' : ''}
               </KeyValue>
               <KeyValue label="المواقع">{r.site_names}</KeyValue>
+              <KeyValue label="الوحدة التنظيمية">{r.org_unit_name ?? '—'}</KeyValue>
               <KeyValue label="المُنشئ">{r.created_by_name}</KeyValue>
               <KeyValue label="المخول المعروضة عليه">{r.reviewer_name}</KeyValue>
               <KeyValue label="معيار التكرار" className="col-span-2">

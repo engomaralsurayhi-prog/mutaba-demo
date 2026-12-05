@@ -261,6 +261,7 @@ export function DashboardPage() {
   const period = (params.period ?? 'this_month') as Period;
   const q = {
     site: params.site,
+    unit: params.unit,
     period,
     recordType: params.recordType,
     owner: params.owner,

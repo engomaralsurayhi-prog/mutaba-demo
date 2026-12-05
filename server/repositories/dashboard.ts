@@ -12,6 +12,7 @@ import { countTransactions, listTransactions } from './transactions';
 
 export interface DashboardFilters {
   site?: string;
+  unit?: string;
   period: Period;
   recordType?: string;
   owner?: string;
@@ -32,7 +33,7 @@ function pct(n: number, d: number): string {
 }
 
 export function dashboard(ctx: Ctx, f: DashboardFilters): DashboardResponse {
-  const base = { site: f.site, period: f.period };
+  const base = { site: f.site, unit: f.unit, period: f.period };
   const show = (rt: string) => (!f.recordType || f.recordType === rt) && ctx.scope.canType(rt as 'transaction');
 
   // Each module receives exactly the filters its drill-down list will receive.
@@ -150,8 +151,8 @@ export function dashboard(ctx: Ctx, f: DashboardFilters): DashboardResponse {
         },
       ],
     });
-    const c = coverage(ctx, f.site);
-    cov = { ...c, link: link('/attendance', { site: f.site, tab: 'coverage' }) };
+    const c = coverage(ctx, f.site, f.unit);
+    cov = { ...c, link: link('/attendance', { site: f.site, unit: f.unit, tab: 'coverage' }) };
   }
 
   // Proposed operational performance metrics — clearly marked, no contractual KPI formulas.
@@ -215,7 +216,7 @@ export function dashboard(ctx: Ctx, f: DashboardFilters): DashboardResponse {
     });
   }
 
-  const alerts = computeAlerts(ctx, f.site);
+  const alerts = computeAlerts(ctx, f.site, f.unit);
   return {
     generatedAt: nowIso(),
     today: ctx.today,
@@ -256,11 +257,11 @@ export function daysText(n: number): string {
  * Computes alerts from current data. Every source query is scoped, so alerts never expose
  * out-of-scope records. Recipients follow section 7 of the concept.
  */
-export function computeAlerts(ctx: Ctx, site?: string): AlertItem[] {
+export function computeAlerts(ctx: Ctx, site?: string, unit?: string): AlertItem[] {
   const role = ctx.user.role;
   const uid = ctx.user.id;
   const out: Omit<AlertItem, 'read' | 'ruleLabel'>[] = [];
-  const q = (o: Partial<ListQuery> = {}) => unpaged(makeListQuery(ctx.today, { site, ...o }));
+  const q = (o: Partial<ListQuery> = {}) => unpaged(makeListQuery(ctx.today, { site, unit, ...o }));
   const isSup = role === 'supervisor';
 
   if (ctx.scope.canType('deliverable')) {
