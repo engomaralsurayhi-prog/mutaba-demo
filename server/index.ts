@@ -4,6 +4,8 @@ import { createApp } from './app';
 import { authMode } from './auth/session';
 import { DEFAULT_DB_PATH, openDb, scalar } from './db/connection';
 import { seed } from './db/seed';
+import { auditHead } from './audit/chain';
+import { securityEvent } from './security/events';
 import { scannerConfigured } from './security/scan';
 import { missingProductionSecrets } from './security/secrets';
 
@@ -42,6 +44,15 @@ if (serveStatic && !existsSync(staticDir)) {
 
 // HTTPS-only cookies + HSTS: always in production mode, or when MUTABA_SECURE=1 (e.g. the demo on Render, which is HTTPS).
 const secureCookie = authMode() === 'production' || process.env.MUTABA_SECURE === '1';
+// Audit anchors (security review M5): the newest link of the audit chain goes to the security event log at
+// start-up and every hour, so removing rows from the end of the log is detectable from outside this server.
+const anchor = () => {
+  const head = auditHead(db);
+  securityEvent({ action: 'audit_anchor', category: 'database', outcome: 'success', detail: head ? { last_id: head.id, hash: head.hash } : { last_id: null } });
+};
+anchor();
+setInterval(anchor, 60 * 60_000).unref();
+
 const app = createApp(db, { staticDir: serveStatic ? staticDir : undefined, secureCookie });
 console.log(
   authMode() === 'production'
@@ -61,7 +72,11 @@ async function shutdown() {
 process.on('SIGINT', () => { void shutdown(); });
 process.on('SIGTERM', () => { void shutdown(); });
 const telegramToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
-if (telegramToken) {
+// Production: Telegram stays off unless the organization approved it explicitly (security review M3).
+const telegramAllowed = authMode() !== 'production' || process.env.MUTABA_TELEGRAM_ALLOWED === '1';
+if (telegramToken && !telegramAllowed) {
+  console.warn('بوت تليجرام معطّل في وضع الإنتاج. لتفعيله بعد موافقة الجهة: MUTABA_TELEGRAM_ALLOWED=1 (الرسائل مختصرة دائماً في هذا الوضع).');
+} else if (telegramToken) {
   import('./telegram/bot')
     .then(({ startTelegram }) => startTelegram(db, telegramToken))
     .then((stop) => {

@@ -13,7 +13,7 @@ import { clamdInstream, scanUpload } from '../server/security/scan';
 import { dataKey, decrypt, encrypt, missingProductionSecrets } from '../server/security/secrets';
 import { ctxFor, seededDb, startServer, type TestServer } from './helpers';
 
-const ENV_KEYS = ['MUTABA_AUTH_MODE', 'MUTABA_SECRET', 'MUTABA_NID_KEY', 'MUTABA_FILE_KEY', 'MUTABA_BACKUP_KEY', 'MUTABA_CLAMAV_HOST', 'MUTABA_CLAMAV_PORT'];
+const ENV_KEYS = ['MUTABA_AUTH_MODE', 'MUTABA_SECRET', 'MUTABA_NID_KEY', 'MUTABA_FILE_KEY', 'MUTABA_BACKUP_KEY', 'MUTABA_AUDIT_KEY', 'MUTABA_CLAMAV_HOST', 'MUTABA_CLAMAV_PORT'];
 const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 afterEach(() => {
   for (const k of ENV_KEYS) if (saved[k] === undefined) delete process.env[k];
@@ -23,8 +23,8 @@ afterEach(() => {
 describe('secrets come from the vault in production (H4)', () => {
   it('lists missing production secrets by name and refuses file-based keys', () => {
     process.env.MUTABA_AUTH_MODE = 'production';
-    for (const k of ['MUTABA_SECRET', 'MUTABA_NID_KEY', 'MUTABA_FILE_KEY', 'MUTABA_BACKUP_KEY']) delete process.env[k];
-    expect(missingProductionSecrets()).toEqual(['MUTABA_SECRET', 'MUTABA_NID_KEY', 'MUTABA_FILE_KEY', 'MUTABA_BACKUP_KEY']);
+    for (const k of ['MUTABA_SECRET', 'MUTABA_NID_KEY', 'MUTABA_FILE_KEY', 'MUTABA_BACKUP_KEY', 'MUTABA_AUDIT_KEY']) delete process.env[k];
+    expect(missingProductionSecrets()).toEqual(['MUTABA_SECRET', 'MUTABA_NID_KEY', 'MUTABA_FILE_KEY', 'MUTABA_BACKUP_KEY', 'MUTABA_AUDIT_KEY']);
     expect(() => sessionSecret()).toThrow(/MUTABA_SECRET/);
     expect(() => dataKey('MUTABA_FILE_KEY')).toThrow(/MUTABA_FILE_KEY/);
     process.env.MUTABA_SECRET = 'short';

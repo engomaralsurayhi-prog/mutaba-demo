@@ -8,7 +8,7 @@ import { authMode, sessionSecret } from '../auth/session';
  * (KMS/HSM). The server refuses to start if one is missing, and never writes a key to disk.
  * Demo: keys are derived from the local session secret so the demo runs with no setup.
  */
-export const REQUIRED_PRODUCTION_SECRETS = ['MUTABA_SECRET', 'MUTABA_NID_KEY', 'MUTABA_FILE_KEY', 'MUTABA_BACKUP_KEY'] as const;
+export const REQUIRED_PRODUCTION_SECRETS = ['MUTABA_SECRET', 'MUTABA_NID_KEY', 'MUTABA_FILE_KEY', 'MUTABA_BACKUP_KEY', 'MUTABA_AUDIT_KEY'] as const;
 
 /** Names of required secrets that are missing or too short (values are never returned or logged). */
 export function missingProductionSecrets(): string[] {
@@ -16,7 +16,7 @@ export function missingProductionSecrets(): string[] {
 }
 
 /** A 256-bit key for one purpose. Different purposes never share a key, even when derived from one secret. */
-export function dataKey(envName: 'MUTABA_FILE_KEY' | 'MUTABA_BACKUP_KEY'): Buffer {
+export function dataKey(envName: 'MUTABA_FILE_KEY' | 'MUTABA_BACKUP_KEY' | 'MUTABA_AUDIT_KEY'): Buffer {
   const material = process.env[envName]?.trim();
   if (!material && authMode() === 'production') throw new Error(`${envName} is required in production mode`);
   return Buffer.from(hkdfSync('sha256', material || sessionSecret(), 'mutaba-v1', envName, 32));

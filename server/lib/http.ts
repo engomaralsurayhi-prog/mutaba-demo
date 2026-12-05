@@ -1,3 +1,4 @@
+import { securityEvent } from '../security/events';
 import type { NextFunction, Request, Response } from 'express';
 
 export class HttpError extends Error {
@@ -15,8 +16,10 @@ export const forbidden = (msg = 'لا تملك صلاحية تنفيذ هذا ا
 export const badRequest = (msg: string, details?: unknown) => new HttpError(400, msg, details);
 export const conflict = (msg: string) => new HttpError(409, msg);
 
-export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
   if (err instanceof HttpError) {
+    // Permission refusals go to the security event log (security review M5).
+    if (err.status === 403) securityEvent({ action: 'access_denied', category: 'iam', outcome: 'failure', user: req.user ? { id: req.user.id, role: req.user.role } : null, ip: req.ip ?? null, path: req.originalUrl.split('?')[0] ?? null, detail: { method: req.method } });
     res.status(err.status).json({ error: err.message, details: err.details });
     return;
   }
@@ -30,6 +33,8 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     return;
   }
   console.error(err);
+  // Only the fact and the place — the error text can hold data and stays in the server output.
+  securityEvent({ action: 'server_error', category: 'web', outcome: 'failure', user: req.user ? { id: req.user.id, role: req.user.role } : null, ip: req.ip ?? null, path: req.originalUrl.split('?')[0] ?? null, detail: { method: req.method } });
   res.status(500).json({ error: 'حدث خطأ غير متوقع في الخادم' });
 }
 

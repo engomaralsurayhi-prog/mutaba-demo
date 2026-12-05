@@ -393,6 +393,11 @@ const MIGRATIONS: string[] = [
   ALTER TABLE attachments ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE attachments ADD COLUMN scan_status TEXT;
   `,
+  /* 005 — tamper-evident audit log (security review M5) */ `
+  -- hash = HMAC-SHA256(key, prev_hash + row content). Rows written before this migration stay unchained.
+  ALTER TABLE audit_log ADD COLUMN prev_hash TEXT;
+  ALTER TABLE audit_log ADD COLUMN hash TEXT;
+  `,
 ];
 
 export function migrate(db: DatabaseSync): void {

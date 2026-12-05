@@ -1,3 +1,4 @@
+import { authMode } from '../auth/session';
 import type { DB } from '../db/connection';
 
 /**
@@ -54,7 +55,8 @@ export function depsFromEnv(db: DB, transport: TelegramTransport, now: () => Dat
     transport,
     now,
     publicUrl: (process.env.PUBLIC_URL ?? 'http://localhost:4173').replace(/\/+$/, ''),
-    detail: process.env.TELEGRAM_DETAIL === 'minimal' ? 'minimal' : 'full',
+    // Production: always minimal — no subjects, notes or replies leave for Telegram's servers (security review M3).
+    detail: authMode() === 'production' || process.env.TELEGRAM_DETAIL === 'minimal' ? 'minimal' : 'full',
   };
 }
 

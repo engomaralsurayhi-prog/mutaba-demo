@@ -1,6 +1,8 @@
 import type { AuthUser } from '../auth/session';
 import { run, type DB } from '../db/connection';
 import { nowIso } from '../lib/dates';
+import { AUDIT_COLUMNS, chainPayload, ensureChainFunction, GENESIS, type AuditValues } from './chain';
+import { securityEventFromAudit } from '../security/events';
 
 export interface AuditEntry {
   recordType: string;
@@ -32,27 +34,33 @@ export function diff(
   return Object.keys(a).length ? { before: b, after: a } : null;
 }
 
-/** Append-only audit writer. The table itself rejects UPDATE/DELETE via triggers. */
+/** Append-only audit writer. The table rejects UPDATE/DELETE via triggers, and every row is chained (M5). */
 export function writeAudit(db: DB, actor: AuthUser | null, e: AuditEntry): void {
   const sites = (e.sites ?? []).filter((s): s is string => !!s);
+  const values: AuditValues = [
+    nowIso(),
+    actor?.id ?? null,
+    actor?.name ?? 'النظام',
+    actor?.role ?? 'system',
+    e.recordType,
+    e.recordId,
+    e.ref ?? null,
+    e.action,
+    e.before ? JSON.stringify(e.before) : null,
+    e.after ? JSON.stringify(e.after) : null,
+    JSON.stringify(sites),
+    e.source ?? null,
+    e.channel ?? actor?.channel ?? 'web',
+  ];
+  ensureChainFunction(db);
+  // One statement reads the previous hash and inserts the new row, so it is atomic even when another
+  // process (e.g. the backup command) writes to the log at the same time.
   run(
     db,
-    `INSERT INTO audit_log (at, user_id, user_name, role, record_type, record_id, record_ref, action, before_json, after_json, sites_json, source, channel)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [
-      nowIso(),
-      actor?.id ?? null,
-      actor?.name ?? 'النظام',
-      actor?.role ?? 'system',
-      e.recordType,
-      e.recordId,
-      e.ref ?? null,
-      e.action,
-      e.before ? JSON.stringify(e.before) : null,
-      e.after ? JSON.stringify(e.after) : null,
-      JSON.stringify(sites),
-      e.source ?? null,
-      e.channel ?? actor?.channel ?? 'web',
-    ],
+    `INSERT INTO audit_log (${AUDIT_COLUMNS.join(', ')}, prev_hash, hash)
+     SELECT ${AUDIT_COLUMNS.map(() => '?').join(',')}, p.h, mutaba_audit_chain(p.h, ?)
+     FROM (SELECT COALESCE((SELECT hash FROM audit_log WHERE hash IS NOT NULL ORDER BY id DESC LIMIT 1), '${GENESIS}') AS h) p`,
+    [...values, chainPayload(values)],
   );
+  securityEventFromAudit(actor, e);
 }
