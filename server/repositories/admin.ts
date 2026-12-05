@@ -1,5 +1,5 @@
 import { ALL, RECORD_TYPES, ROLES, type Role } from '../../shared/domain';
-import { can } from '../auth/session';
+import { can, nationalIdHash, normalizeNationalId, revokeUserSessions } from '../auth/session';
 import { diff, writeAudit } from '../audit/audit';
 import { all, get, run, scalar, tx } from '../db/connection';
 import { badRequest, conflict, forbidden, notFound } from '../lib/http';
@@ -19,7 +19,12 @@ export interface UserAdminRow {
   scope_record_types: string;
   last_login: string | null;
   created_at: string;
+  /** Last 4 digits only — the national ID itself is never stored or returned. */
+  national_id_last4: string | null;
 }
+
+/** Every user column except the national ID hash, which never leaves the server. */
+const USER_COLS = 'id, name, username, role, title, active, is_demo, scope_sites, scope_departments, scope_record_types, last_login, created_at, national_id_last4';
 
 function requireAdmin(ctx: Ctx): void {
   if (!can(ctx.user, 'admin.manage')) throw forbidden('هذه الصفحة لمدير المنصة فقط');
@@ -27,7 +32,7 @@ function requireAdmin(ctx: Ctx): void {
 
 export function listUsers(ctx: Ctx): UserAdminRow[] {
   requireAdmin(ctx);
-  return all<UserAdminRow>(ctx.db, 'SELECT * FROM users ORDER BY active DESC, role, name');
+  return all<UserAdminRow>(ctx.db, `SELECT ${USER_COLS} FROM users ORDER BY active DESC, role, name`);
 }
 
 function parseScopeList(v: unknown, allowed: readonly string[] | null, field: string): string[] {
@@ -63,28 +68,53 @@ function validateUser(ctx: Ctx, body: Record<string, unknown>, partial: boolean)
   if (!partial || body.scope_record_types !== undefined)
     out.scope_record_types = JSON.stringify(parseScopeList(body.scope_record_types, RECORD_TYPES, 'scope_record_types'));
   if (body.active !== undefined) out.active = body.active ? 1 : 0;
+  if (body.national_id !== undefined) {
+    // Empty clears the mapping; otherwise it must be a valid national ID / iqama number.
+    if (body.national_id === null || body.national_id === '') {
+      out.national_id_hash = '';
+      out.national_id_last4 = '';
+    } else {
+      const nid = normalizeNationalId(body.national_id);
+      if (!nid) throw badRequest('رقم الهوية الوطنية أو الإقامة يجب أن يكون 10 أرقام ويبدأ بـ 1 أو 2', { field: 'national_id' });
+      out.national_id_hash = nationalIdHash(nid);
+      out.national_id_last4 = nid.slice(-4);
+    }
+  }
   return out;
+}
+
+function assertNationalIdFree(ctx: Ctx, hash: string | undefined, selfId: number | null): void {
+  if (!hash) return;
+  const other = get<{ id: number }>(ctx.db, 'SELECT id FROM users WHERE national_id_hash = ?', [hash]);
+  if (other && other.id !== selfId) throw conflict('رقم الهوية مرتبط بمستخدم آخر');
+}
+
+/** Audit entries never carry the national ID hash; the last 4 digits are enough to trace a change. */
+function auditSafe(o: Record<string, unknown>): Record<string, unknown> {
+  const { national_id_hash: _h, ...rest } = o;
+  return rest;
 }
 
 export function createUser(ctx: Ctx, body: Record<string, unknown>): UserAdminRow {
   requireAdmin(ctx);
   const v = validateUser(ctx, body, false);
   if (get(ctx.db, 'SELECT id FROM users WHERE username = ?', [v.username!])) throw conflict('اسم الحساب مستخدم مسبقاً');
+  assertNationalIdFree(ctx, v.national_id_hash as string | undefined, null);
   return tx(ctx.db, () => {
     const { id } = run(
       ctx.db,
-      `INSERT INTO users (name, username, role, title, active, is_demo, scope_sites, scope_departments, scope_record_types) VALUES (?,?,?,?,1,0,?,?,?)`,
-      [v.name!, v.username!, v.role!, v.title ?? null, v.scope_sites!, v.scope_departments!, v.scope_record_types!],
+      `INSERT INTO users (name, username, role, title, active, is_demo, scope_sites, scope_departments, scope_record_types, national_id_hash, national_id_last4) VALUES (?,?,?,?,1,0,?,?,?,?,?)`,
+      [v.name!, v.username!, v.role!, v.title ?? null, v.scope_sites!, v.scope_departments!, v.scope_record_types!, (v.national_id_hash as string) || null, (v.national_id_last4 as string) || null],
     );
-    const row = get<UserAdminRow>(ctx.db, 'SELECT * FROM users WHERE id = ?', [id])!;
-    writeAudit(ctx.db, ctx.user, { recordType: 'user', recordId: id, ref: row.username, action: 'create', after: { ...v } });
+    const row = get<UserAdminRow>(ctx.db, `SELECT ${USER_COLS} FROM users WHERE id = ?`, [id])!;
+    writeAudit(ctx.db, ctx.user, { recordType: 'user', recordId: id, ref: row.username, action: 'create', after: auditSafe({ ...v }) });
     return row;
   });
 }
 
 export function updateUser(ctx: Ctx, id: number, body: Record<string, unknown>): UserAdminRow {
   requireAdmin(ctx);
-  const before = get<UserAdminRow>(ctx.db, 'SELECT * FROM users WHERE id = ?', [id]);
+  const before = get<UserAdminRow>(ctx.db, `SELECT ${USER_COLS} FROM users WHERE id = ?`, [id]);
   if (!before) throw notFound();
   const v = validateUser(ctx, body, true);
   if (v.username && v.username !== before.username && get(ctx.db, 'SELECT id FROM users WHERE username = ?', [v.username])) {
@@ -93,14 +123,17 @@ export function updateUser(ctx: Ctx, id: number, body: Record<string, unknown>):
   if (id === ctx.user.id && (v.active === 0 || (v.role && v.role !== 'admin'))) {
     throw badRequest('لا يمكن تعطيل حسابك أو تغيير دورك بنفسك');
   }
+  assertNationalIdFree(ctx, v.national_id_hash as string | undefined, id);
   const keys = Object.keys(v);
   if (!keys.length) return before;
   return tx(ctx.db, () => {
-    run(ctx.db, `UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...keys.map((k) => v[k]!), id]);
-    const after = get<UserAdminRow>(ctx.db, 'SELECT * FROM users WHERE id = ?', [id])!;
+    run(ctx.db, `UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...keys.map((k) => (v[k] === '' && k.startsWith('national_id') ? null : v[k]!)), id]);
+    const after = get<UserAdminRow>(ctx.db, `SELECT ${USER_COLS} FROM users WHERE id = ?`, [id])!;
     const d = diff(before as unknown as Record<string, unknown>, after as unknown as Record<string, unknown>);
     const scopeChanged = ['scope_sites', 'scope_departments', 'scope_record_types', 'role'].some((k) => d?.after && k in d.after);
-    if (d) writeAudit(ctx.db, ctx.user, { recordType: 'user', recordId: id, ref: after.username, action: scopeChanged ? 'scope_change' : 'update', before: d.before, after: d.after });
+    if (d) writeAudit(ctx.db, ctx.user, { recordType: 'user', recordId: id, ref: after.username, action: scopeChanged ? 'scope_change' : 'update', before: auditSafe(d.before), after: auditSafe(d.after) });
+    // Disabling an account ends its sessions immediately (security review H1).
+    if (before.active && !after.active) revokeUserSessions(ctx.db, id, 'user_disabled');
     return after;
   });
 }

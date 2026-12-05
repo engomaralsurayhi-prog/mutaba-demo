@@ -26,8 +26,23 @@ export function createApp(db: DB, opts: AppOptions = {}): Express {
   app.disable('x-powered-by');
   app.set('etag', false);
   app.use(express.json({ limit: '5mb' }));
+  const secure = !!opts.secureCookie;
+  if (secure) {
+    // Behind the hosting proxy (TLS terminated upstream): trust its X-Forwarded-Proto for req.secure.
+    app.set('trust proxy', 1);
+    // HTTPS only (security review H2): redirect plain HTTP and pin HTTPS with HSTS.
+    app.use((req, res, next) => {
+      // The host's internal health probe may arrive over plain HTTP; it reads no data.
+      if (!req.secure && req.path !== '/api/health') {
+        if (req.method === 'GET' || req.method === 'HEAD') return res.redirect(308, `https://${req.headers.host ?? ''}${req.originalUrl}`);
+        return res.status(403).json({ error: 'يلزم الاتصال عبر HTTPS' });
+      }
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      next();
+    });
+  }
   app.use(cookieParser(opts.secret ?? sessionSecret()));
-  app.use(sessionMiddleware(db));
+  app.use(sessionMiddleware(db, { secure }));
 
   // Basic hardening headers for a local intranet deployment.
   app.use((_req, res, next) => {
@@ -41,7 +56,7 @@ export function createApp(db: DB, opts: AppOptions = {}): Express {
   api.get('/health', (_req, res) => {
     res.json({ ok: true });
   });
-  api.use('/auth', authRouter(db, { secureCookie: !!opts.secureCookie }));
+  api.use('/auth', authRouter(db, { secure }));
   api.use(requireAuth);
   api.use((_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');

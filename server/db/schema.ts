@@ -366,6 +366,28 @@ const MIGRATIONS: string[] = [
     value TEXT NOT NULL
   );
   `,
+
+  /* 003 — server-side sessions + national identity mapping (security review C1/H1) */ `
+  -- Only a SHA-256 of the session token is stored; the token itself lives in the browser cookie.
+  CREATE TABLE sessions (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    method TEXT NOT NULL CHECK (method IN ('demo','nafath')),
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT,
+    revoked_reason TEXT,
+    ip TEXT,
+    user_agent TEXT
+  );
+  CREATE INDEX ix_sessions_user ON sessions(user_id);
+
+  -- The national ID is never stored: only a keyed hash (for lookup) and the last 4 digits (for display).
+  ALTER TABLE users ADD COLUMN national_id_hash TEXT;
+  ALTER TABLE users ADD COLUMN national_id_last4 TEXT;
+  CREATE UNIQUE INDEX ux_users_national_id ON users(national_id_hash) WHERE national_id_hash IS NOT NULL;
+  `,
 ];
 
 export function migrate(db: DatabaseSync): void {

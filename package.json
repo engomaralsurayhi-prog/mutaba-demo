@@ -12,6 +12,7 @@
     "build": "vite build",
     "start": "tsx server/index.ts --port 4173 --static",
     "seed": "tsx server/seed-cli.ts",
+    "set-national-id": "tsx server/national-id-cli.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p client/tsconfig.json",
     "test": "vitest run",
     "smoke": "tsx scripts/smoke.ts"

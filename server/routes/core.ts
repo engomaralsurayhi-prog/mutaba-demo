@@ -12,10 +12,21 @@ import {
   type Role,
 } from '../../shared/domain';
 import { writeAudit } from '../audit/audit';
-import { SESSION_COOKIE, can, currentUser, loadAuthUser, requireAuth, toSessionUser } from '../auth/session';
-import { all, run, type DB } from '../db/connection';
-import { nowIso } from '../lib/dates';
-import { badRequest, forbidden, idParam, qs } from '../lib/http';
+import {
+  authMode,
+  can,
+  clearSessionCookie,
+  createSession,
+  currentUser,
+  loadAuthUser,
+  requireAuth,
+  revokeCurrentSession,
+  sessionIdleMinutes,
+  toSessionUser,
+  type SessionOptions,
+} from '../auth/session';
+import { all, type DB } from '../db/connection';
+import { HttpError, badRequest, forbidden, idParam, qs } from '../lib/http';
 import {
   createDepartment,
   createUser,
@@ -36,11 +47,21 @@ import { computeAlerts, dashboard, markAlertsRead } from '../repositories/dashbo
 import { myWork } from '../repositories/myWork';
 import { body, ctxOf, listQuery, respondList } from './util';
 
-export function authRouter(db: DB, opts: { secureCookie: boolean }): Router {
+export function authRouter(db: DB, opts: SessionOptions): Router {
   const r = Router();
+  const demoOnly = () => {
+    // In production the account picker does not exist at all (security review C1).
+    if (authMode() !== 'demo') throw new HttpError(404, 'المسار غير موجود');
+  };
 
-  /** Demo login screen: lists active demo users (names and roles only). */
+  /** What the login screen should offer. Public, carries no user data. */
+  r.get('/config', (_req, res) => {
+    res.json({ mode: authMode(), nafath: { configured: false }, idleMinutes: sessionIdleMinutes() });
+  });
+
+  /** Demo login screen: lists active demo users (names and roles only). Demo mode only. */
   r.get('/users', (_req, res) => {
+    demoOnly();
     const users = all<{ id: number; name: string; role: Role; title: string | null; scope_sites: string; is_demo: number }>(
       db,
       'SELECT id, name, role, title, scope_sites, is_demo FROM users WHERE active = 1 ORDER BY id',
@@ -48,18 +69,22 @@ export function authRouter(db: DB, opts: { secureCookie: boolean }): Router {
     res.json(users.map((u) => ({ ...u, roleLabel: ROLE_LABELS[u.role], scope_sites: JSON.parse(u.scope_sites) as string[] })));
   });
 
+  /** Demo sign-in (no password). Demo mode only. */
   r.post('/login', (req, res) => {
+    demoOnly();
     const id = Number(body(req).userId);
     const u = Number.isInteger(id) ? loadAuthUser(db, id) : null;
     if (!u) throw badRequest('المستخدم غير موجود أو غير مفعّل');
-    run(db, 'UPDATE users SET last_login = ? WHERE id = ?', [nowIso(), id]);
-    writeAudit(db, u, { recordType: 'session', recordId: u.id, ref: u.username, action: 'login', source: 'demo-login' });
-    res.cookie(SESSION_COOKIE, String(u.id), { signed: true, httpOnly: true, sameSite: 'lax', secure: opts.secureCookie, maxAge: 12 * 3600 * 1000 });
+    createSession(db, req, res, u, 'demo', opts);
     res.json(toSessionUser(u));
   });
 
-  r.post('/logout', (_req, res) => {
-    res.clearCookie(SESSION_COOKIE);
+  r.post('/logout', (req, res) => {
+    if (req.user) {
+      revokeCurrentSession(db, req, 'logout');
+      writeAudit(db, req.user, { recordType: 'session', recordId: req.user.id, ref: req.user.username, action: 'logout' });
+    }
+    clearSessionCookie(res, opts);
     res.json({ ok: true });
   });
 

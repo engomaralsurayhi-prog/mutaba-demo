@@ -67,6 +67,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   decide: 'تسجيل قرار المخول',
   upload: 'إرفاق ملف',
   login: 'تسجيل دخول',
+  logout: 'تسجيل خروج',
+  login_denied: 'رفض دخول',
   scope_change: 'تغيير النطاق',
   link: 'ربط',
   relink: 'إعادة ربط',

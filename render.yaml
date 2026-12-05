@@ -11,3 +11,9 @@ services:
         value: "22.13.0"
       - key: MUTABA_SECRET
         generateValue: true
+      # Demo copy for presentation and training: keeps the account picker. Never use with real data.
+      - key: MUTABA_AUTH_MODE
+        value: demo
+      # Render serves HTTPS: Secure/__Host- cookies, HTTPS redirect and HSTS.
+      - key: MUTABA_SECURE
+        value: "1"

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createApp } from './app';
+import { authMode } from './auth/session';
 import { DEFAULT_DB_PATH, openDb, scalar } from './db/connection';
 import { seed } from './db/seed';
 
@@ -27,7 +28,14 @@ if (serveStatic && !existsSync(staticDir)) {
   console.warn('لم يُعثر على الواجهة المبنية في dist/client — شغّل npm run build أولاً.');
 }
 
-const app = createApp(db, { staticDir: serveStatic ? staticDir : undefined });
+// HTTPS-only cookies + HSTS: always in production mode, or when MUTABA_SECURE=1 (e.g. the demo on Render, which is HTTPS).
+const secureCookie = authMode() === 'production' || process.env.MUTABA_SECURE === '1';
+const app = createApp(db, { staticDir: serveStatic ? staticDir : undefined, secureCookie });
+console.log(
+  authMode() === 'production'
+    ? 'وضع التشغيل: إنتاج — الدخول التجريبي معطّل، والدخول عبر نفاذ فقط.'
+    : 'وضع التشغيل: تجريبي — الدخول بلا كلمة مرور. لا تستخدم هذا الوضع مع بيانات حقيقية.',
+);
 const server = app.listen(port, () => {
   console.log(`منصة «متابعة» تعمل على http://localhost:${port}${serveStatic ? '' : ' (واجهة برمجية فقط — الواجهة عبر Vite على 5173)'}`);
 });

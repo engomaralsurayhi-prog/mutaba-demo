@@ -33,6 +33,7 @@ interface UserRow {
   scope_departments: string;
   scope_record_types: string;
   last_login: string | null;
+  national_id_last4: string | null;
 }
 interface TgUser {
   id: number;
@@ -134,7 +135,10 @@ function UsersTab() {
                     <span className="font-medium">{u.name}</span>
                     {u.is_demo ? <span className="mr-2 rounded-sm bg-warning-soft px-1 text-xs text-warning">تجريبي</span> : null}
                   </td>
-                  <td className="ref px-3 py-2">{u.username}</td>
+                  <td className="ref px-3 py-2">
+                    {u.username}
+                    <span className="block text-xs text-muted">{u.national_id_last4 ? `هوية ••••${u.national_id_last4}` : 'بلا هوية مرتبطة'}</span>
+                  </td>
                   <td className="px-3 py-2">{ROLE_LABELS[u.role]}</td>
                   <td className="px-3 py-2 text-xs">{scopeText(parse(u.scope_sites), ref.data, 'sites')}</td>
                   <td className="px-3 py-2 text-xs">{scopeText(parse(u.scope_departments), ref.data, 'departments')}</td>
@@ -207,6 +211,9 @@ function UserForm({ user, onClose }: { user: UserRow | null; onClose: () => void
   const [username, setUsername] = useState(user?.username ?? '');
   const [role, setRole] = useState<Role>(user?.role ?? 'supervisor');
   const [active, setActive] = useState(user ? !!user.active : true);
+  // The national ID is never sent back by the server; leaving this empty keeps the current mapping.
+  const [nationalId, setNationalId] = useState('');
+  const [clearNid, setClearNid] = useState(false);
   const [sites, setSites] = useState<string[]>(user ? parse(user.scope_sites) : ['*']);
   const [depts, setDepts] = useState<string[]>(user ? parse(user.scope_departments) : ['*']);
   const [types, setTypes] = useState<string[]>(user ? parse(user.scope_record_types) : ['*']);
@@ -230,7 +237,9 @@ function UserForm({ user, onClose }: { user: UserRow | null; onClose: () => void
     setBusy(true);
     setError(null);
     try {
-      const body = { name, username, role, active, scope_sites: sites, scope_departments: depts, scope_record_types: types };
+      const body: Record<string, unknown> = { name, username, role, active, scope_sites: sites, scope_departments: depts, scope_record_types: types };
+      if (clearNid) body.national_id = '';
+      else if (nationalId.trim()) body.national_id = nationalId.trim();
       if (user) await apiSend('PATCH', `/admin/users/${user.id}`, body);
       else await apiSend('POST', '/admin/users', body);
       await qc.invalidateQueries();
@@ -293,6 +302,30 @@ function UserForm({ user, onClose }: { user: UserRow | null; onClose: () => void
               </Select>
             )}
           </Field>
+          <Field
+            label="رقم الهوية الوطنية / الإقامة (للدخول عبر نفاذ)"
+            hint={user?.national_id_last4 ? `مرتبط حالياً بهوية تنتهي بـ ${user.national_id_last4} — اتركه فارغاً للإبقاء عليه` : 'لا تُحفظ الهوية نفسها؛ يُحفظ أثرها المشفّر وآخر 4 أرقام فقط'}
+          >
+            {(id, d) => (
+              <Input
+                id={id}
+                aria-describedby={d}
+                className="ltr num"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={10}
+                value={nationalId}
+                disabled={clearNid}
+                onChange={(e) => setNationalId(e.target.value.replace(/[^0-9٠-٩]/g, ''))}
+              />
+            )}
+          </Field>
+          {user?.national_id_last4 && (
+            <label className="flex items-center gap-2 self-end pb-2 text-sm">
+              <input type="checkbox" className="size-4 accent-[var(--color-danger)]" checked={clearNid} onChange={(e) => setClearNid(e.target.checked)} />
+              إلغاء ربط الهوية
+            </label>
+          )}
           <label className="flex items-center gap-2 self-end pb-2 text-sm">
             <input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={active} onChange={(e) => setActive(e.target.checked)} />
             حساب نشط
