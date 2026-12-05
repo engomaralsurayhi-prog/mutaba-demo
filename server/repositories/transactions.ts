@@ -156,7 +156,7 @@ const SORTS: Record<string, string> = {
 export function listTransactions(ctx: Ctx, lq: ListQuery): { total: number; rows: TransactionRow[] } {
   const w = txWhere(ctx, lq);
   const total = scalar(ctx.db, `SELECT COUNT(*) FROM transactions t ${w.sql()}`, w.params);
-  const sortCol = lq.sort ? SORTS[lq.sort] : undefined;
+  const sortCol = lq.sort && Object.hasOwn(SORTS, lq.sort) ? SORTS[lq.sort] : undefined;
   const order = sortCol
     ? `${sortCol} ${lq.dir === 'desc' ? 'DESC' : 'ASC'}, t.id DESC`
     : `is_overdue DESC, (t.status = 'completed') ASC, t.due_date IS NULL, t.due_date ASC, t.id DESC`;

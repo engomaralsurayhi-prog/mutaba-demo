@@ -109,7 +109,7 @@ export function listAttendance(ctx: Ctx, lq: ListQuery): { total: number; rows: 
   const w = attWhere(ctx, lq);
   const total = scalar(ctx.db, `SELECT COUNT(*) ${ATT_FROM} ${w.sql()}`, w.params);
   const sorts: Record<string, string> = { date: 'a.date', employee: 'e.name', status: 'a.status', source: 'a.source' };
-  const sortCol = lq.sort ? sorts[lq.sort] : undefined;
+  const sortCol = lq.sort && Object.hasOwn(sorts, lq.sort) ? sorts[lq.sort] : undefined;
   const order = sortCol ? `${sortCol} ${lq.dir === 'desc' ? 'DESC' : 'ASC'}, a.id DESC` : 'a.date DESC, e.name ASC';
   const rows = all<AttendanceRow>(ctx.db, `${ATT_SELECT} ${w.sql()} ORDER BY ${order}${limitClause(lq)}`, w.params);
   return { total, rows };

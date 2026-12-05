@@ -39,7 +39,8 @@ function escapeCell(v: unknown): string {
   if (v === null || v === undefined) return '';
   let s = String(v);
   // Neutralise spreadsheet formula injection.
-  if (/^[=+\-@]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
+  // Also tab and carriage return, which some spreadsheets treat as a formula prefix (OWASP).
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
   if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }

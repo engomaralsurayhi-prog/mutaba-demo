@@ -15,7 +15,43 @@ import { getTransaction } from './transactions';
 
 export const UPLOAD_DIR = resolve(DATA_DIR, 'uploads');
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-export const ALLOWED_EXT = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.doc', '.docx', '.xls', '.xlsx', '.csv', '.txt'];
+/**
+ * Allowed file types (security review M3). Legacy Office formats (.doc/.xls) are excluded: they carry macros
+ * and cannot be content-checked simply. The served Content-Type comes from this table, never from the
+ * browser-supplied MIME type.
+ */
+export const FILE_TYPES: Record<string, { mime: string; check: (b: Buffer) => boolean }> = {
+  '.pdf': { mime: 'application/pdf', check: (b) => starts(b, '%PDF-') },
+  '.png': { mime: 'image/png', check: (b) => starts(b, '\x89PNG\r\n\x1a\n') },
+  '.jpg': { mime: 'image/jpeg', check: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  '.jpeg': { mime: 'image/jpeg', check: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  '.webp': { mime: 'image/webp', check: (b) => starts(b, 'RIFF') && b.subarray(8, 12).toString('latin1') === 'WEBP' },
+  '.docx': { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', check: (b) => starts(b, 'PK\x03\x04') },
+  '.xlsx': { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', check: (b) => starts(b, 'PK\x03\x04') },
+  '.csv': { mime: 'text/csv; charset=utf-8', check: isPlainText },
+  '.txt': { mime: 'text/plain; charset=utf-8', check: isPlainText },
+};
+export const ALLOWED_EXT = Object.keys(FILE_TYPES);
+
+function starts(b: Buffer, sig: string): boolean {
+  return b.length >= sig.length && b.subarray(0, sig.length).equals(Buffer.from(sig, 'latin1'));
+}
+
+/** Valid UTF-8 with no NUL bytes and no HTML/script markup at the start (no polyglot uploads). */
+function isPlainText(b: Buffer): boolean {
+  if (b.includes(0)) return false;
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(b);
+  } catch {
+    return false;
+  }
+  return !/^\s*<(?:!doctype|html|script|svg)/i.test(b.subarray(0, 512).toString('utf8').replace(/^\uFEFF/, ''));
+}
+
+/** Content type to serve for a stored file — from its (validated) extension only. */
+export function mimeForName(name: string): string {
+  return FILE_TYPES[extname(name).toLowerCase()]?.mime ?? 'application/octet-stream';
+}
 
 export const ATTACHABLE = ['transaction', 'deliverable', 'deliverable_version', 'observation', 'fact', 'justification', 'employee'] as const;
 
@@ -65,15 +101,18 @@ export function saveAttachment(
   const sites = parentSites(ctx, input.recordType, input.recordId);
   if (!canUpload(ctx, input.recordType)) throw forbidden();
   const ext = extname(input.filename).toLowerCase();
-  if (!ALLOWED_EXT.includes(ext)) throw badRequest(`نوع الملف غير مسموح. الأنواع المسموحة: ${ALLOWED_EXT.join('، ')}`);
+  const type = Object.hasOwn(FILE_TYPES, ext) ? FILE_TYPES[ext] : undefined;
+  if (!type) throw badRequest(`نوع الملف غير مسموح. الأنواع المسموحة: ${ALLOWED_EXT.join('، ')}`);
   if (input.data.length > MAX_UPLOAD_BYTES) throw badRequest('حجم الملف يتجاوز 10 ميجابايت');
+  // The content must match the extension: a renamed executable or HTML page is refused.
+  if (!type.check(input.data)) throw badRequest('محتوى الملف لا يطابق امتداده');
   if (!existsSync(UPLOAD_DIR)) mkdirSync(UPLOAD_DIR, { recursive: true });
   const stored = `${randomUUID()}${ext}`;
   writeFileSync(resolve(UPLOAD_DIR, stored), input.data);
   const { id } = run(
     ctx.db,
     'INSERT INTO attachments (record_type, record_id, stage, filename, stored_name, mime, size, uploaded_by, uploaded_at) VALUES (?,?,?,?,?,?,?,?,?)',
-    [input.recordType, input.recordId, input.stage, input.filename, stored, input.mime, input.data.length, ctx.user.id, nowIso()],
+    [input.recordType, input.recordId, input.stage, input.filename, stored, type.mime, input.data.length, ctx.user.id, nowIso()],
   );
   writeAudit(ctx.db, ctx.user, {
     recordType: input.recordType,
@@ -86,7 +125,7 @@ export function saveAttachment(
   return { id, filename: input.filename, size: input.data.length };
 }
 
-export function attachmentForDownload(ctx: Ctx, id: number): { path: string; filename: string; mime: string | null } {
+export function attachmentForDownload(ctx: Ctx, id: number): { path: string; filename: string; mime: string } {
   const a = get<{ record_type: string; record_id: number; filename: string; stored_name: string; mime: string | null }>(
     ctx.db,
     'SELECT record_type, record_id, filename, stored_name, mime FROM attachments WHERE id = ?',
@@ -96,5 +135,5 @@ export function attachmentForDownload(ctx: Ctx, id: number): { path: string; fil
   parentSites(ctx, a.record_type, a.record_id); // scope check (404 when out of scope)
   const path = resolve(UPLOAD_DIR, a.stored_name);
   if (!path.startsWith(UPLOAD_DIR) || !existsSync(path)) throw notFound();
-  return { path, filename: a.filename, mime: a.mime };
+  return { path, filename: a.filename, mime: mimeForName(a.stored_name) };
 }

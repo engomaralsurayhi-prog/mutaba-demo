@@ -84,7 +84,7 @@ export function listFacts(ctx: Ctx, lq: ListQuery): { total: number; rows: FactR
   const w = factWhere(ctx, lq);
   const total = scalar(ctx.db, `SELECT COUNT(*) FROM facts f ${w.sql()}`, w.params);
   const sorts: Record<string, string> = { ref: 'f.ref', start_date: 'f.start_date', end_date: 'f.end_date', status: 'f.status', updated_at: 'f.updated_at' };
-  const sortCol = lq.sort ? sorts[lq.sort] : undefined;
+  const sortCol = lq.sort && Object.hasOwn(sorts, lq.sort) ? sorts[lq.sort] : undefined;
   const order = sortCol ? `${sortCol} ${lq.dir === 'desc' ? 'DESC' : 'ASC'}, f.id DESC` : `f.start_date DESC, f.id DESC`;
   const rows = all<FactRow>(ctx.db, `${selectSql(ctx.today)} ${w.sql()} ORDER BY ${order}${limitClause(lq)}`, w.params).map(fix);
   return { total, rows };

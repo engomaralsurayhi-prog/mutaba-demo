@@ -13,6 +13,8 @@ import { observationsRouter } from './routes/observations';
 import { reportsRouter } from './routes/reports';
 import { transactionsRouter } from './routes/transactions';
 import { telegramRouter } from './telegram/routes';
+import { sameOriginWrites, securityHeaders } from './security/headers';
+import { defaultLimiters, LoginLockout, rateLimit } from './security/limits';
 
 export interface AppOptions {
   /** Absolute path of the built client (dist/client) to serve, if any. */
@@ -41,23 +43,27 @@ export function createApp(db: DB, opts: AppOptions = {}): Express {
       next();
     });
   }
+  // Security headers incl. Content-Security-Policy (security review M1).
+  app.use(securityHeaders);
   app.use(cookieParser(opts.secret ?? sessionSecret()));
   app.use(sessionMiddleware(db, { secure }));
 
-  // Basic hardening headers for a local intranet deployment.
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'same-origin');
-    res.setHeader('X-Frame-Options', 'DENY');
-    next();
-  });
+  // Limits (security review H3) — after the session, so signed-in users are counted per account.
+  const limits = defaultLimiters();
+  const lockout = new LoginLockout();
 
   const api = express.Router();
   api.get('/health', (_req, res) => {
     res.json({ ok: true });
   });
-  api.use('/auth', authRouter(db, { secure }));
+  // CSRF: writes must come from the platform itself (security review M4).
+  api.use(sameOriginWrites(db));
+  api.use(rateLimit(db, 'api', limits.api));
+  api.use('/auth/login', rateLimit(db, 'auth', limits.auth), lockout.guard(db));
+  api.use('/auth', authRouter(db, { secure }, lockout));
   api.use(requireAuth);
+  api.use('/assistant', rateLimit(db, 'assistant', limits.assistant));
+  api.post('/attachments', rateLimit(db, 'upload', limits.upload));
   api.use((_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();

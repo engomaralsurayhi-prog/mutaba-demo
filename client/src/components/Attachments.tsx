@@ -21,7 +21,7 @@ const STAGE_LABELS: Record<string, string> = {
   verification: 'عند التحقق',
 };
 
-const ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt';
+const ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.csv,.txt';
 
 export function AttachmentList({ items }: { items: AttachmentDto[] }) {
   if (!items.length) return <p className="text-sm text-muted">لا توجد مرفقات.</p>;

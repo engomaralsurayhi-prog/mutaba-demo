@@ -177,7 +177,7 @@ const SORTS: Record<string, string> = {
 export function listDeliverables(ctx: Ctx, lq: ListQuery): { total: number; rows: DeliverableRow[] } {
   const w = dlWhere(ctx, lq);
   const total = scalar(ctx.db, `SELECT COUNT(*) FROM deliverables d ${w.sql()}`, w.params);
-  const sortCol = lq.sort ? SORTS[lq.sort] : undefined;
+  const sortCol = lq.sort && Object.hasOwn(SORTS, lq.sort) ? SORTS[lq.sort] : undefined;
   const order = sortCol
     ? `${sortCol} ${lq.dir === 'desc' ? 'DESC' : 'ASC'}, d.id`
     : `is_overdue DESC, (d.status = 'approved') ASC, d.approval_due IS NULL, d.approval_due ASC, d.id`;

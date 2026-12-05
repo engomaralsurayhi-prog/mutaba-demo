@@ -103,7 +103,7 @@ const SORTS: Record<string, string> = { ref: 'o.ref', due_date: 'o.due_date', se
 export function listObservations(ctx: Ctx, lq: ListQuery): { total: number; rows: ObservationRow[] } {
   const w = obsWhere(ctx, lq);
   const total = scalar(ctx.db, `SELECT COUNT(*) FROM observations o ${w.sql()}`, w.params);
-  const sortCol = lq.sort ? SORTS[lq.sort] : undefined;
+  const sortCol = lq.sort && Object.hasOwn(SORTS, lq.sort) ? SORTS[lq.sort] : undefined;
   const order = sortCol
     ? `${sortCol} ${lq.dir === 'desc' ? 'DESC' : 'ASC'}, o.id DESC`
     : `is_overdue DESC, (o.status = 'closed') ASC, o.due_date IS NULL, o.due_date ASC, o.id DESC`;

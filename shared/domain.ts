@@ -43,6 +43,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   telegram_link: 'ربط تليجرام',
   telegram_prefs: 'إعدادات إشعارات تليجرام',
   assistant: 'مساعد المنصة',
+  security: 'حدث أمني',
 };
 
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
@@ -69,6 +70,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   login: 'تسجيل دخول',
   logout: 'تسجيل خروج',
   login_denied: 'رفض دخول',
+  login_locked: 'إيقاف مؤقت لمحاولات الدخول',
+  rate_limited: 'تجاوز حد الطلبات',
+  csrf_blocked: 'رفض طلب من مصدر خارجي',
   scope_change: 'تغيير النطاق',
   link: 'ربط',
   relink: 'إعادة ربط',

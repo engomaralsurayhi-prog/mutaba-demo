@@ -12,6 +12,7 @@ import {
   type Role,
 } from '../../shared/domain';
 import { writeAudit } from '../audit/audit';
+import type { LoginLockout } from '../security/limits';
 import {
   authMode,
   can,
@@ -47,7 +48,7 @@ import { computeAlerts, dashboard, markAlertsRead } from '../repositories/dashbo
 import { myWork } from '../repositories/myWork';
 import { body, ctxOf, listQuery, respondList } from './util';
 
-export function authRouter(db: DB, opts: SessionOptions): Router {
+export function authRouter(db: DB, opts: SessionOptions, lockout?: LoginLockout): Router {
   const r = Router();
   const demoOnly = () => {
     // In production the account picker does not exist at all (security review C1).
@@ -74,7 +75,12 @@ export function authRouter(db: DB, opts: SessionOptions): Router {
     demoOnly();
     const id = Number(body(req).userId);
     const u = Number.isInteger(id) ? loadAuthUser(db, id) : null;
-    if (!u) throw badRequest('المستخدم غير موجود أو غير مفعّل');
+    if (!u) {
+      // Failed sign-ins are audited and count toward the address lockout (security review H3/M5).
+      lockout?.recordFailure(db, req, 'unknown_or_inactive_user');
+      throw badRequest('المستخدم غير موجود أو غير مفعّل');
+    }
+    lockout?.succeed(req.ip ?? 'unknown');
     createSession(db, req, res, u, 'demo', opts);
     res.json(toSessionUser(u));
   });
@@ -208,8 +214,10 @@ export function coreRouter(db: DB): Router {
     const ctx = ctxOf(db, req);
     const a = attachmentForDownload(ctx, idParam(req));
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(a.filename)}`);
-    if (a.mime) res.type(a.mime);
-    res.sendFile(a.path);
+    // Type from the validated extension only; files are always downloaded, never rendered in the page.
+    res.setHeader('Content-Type', a.mime);
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.sendFile(a.path, { headers: { 'Content-Type': a.mime } });
   });
 
   /* ── admin ── */
