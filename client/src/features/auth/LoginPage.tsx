@@ -7,10 +7,12 @@ import { apiGet } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { initials } from '../../lib/format';
 import { ErrorState, FormError, LoadingRegion, Skeleton } from '../../components/ui';
+import { PasswordForm } from './PasswordForm';
 
 interface AuthConfig {
   mode: 'demo' | 'production';
   nafath: { configured: boolean };
+  password?: boolean;
   idleMinutes: number;
 }
 
@@ -62,7 +64,13 @@ export function LoginPage() {
           {config.data && !demo && (
             <div className="space-y-4">
               <h2 className="text-base font-semibold">تسجيل الدخول</h2>
-              <p className="text-sm text-muted">الدخول إلى المنصة عبر النفاذ الوطني الموحد فقط، ولا يُستخدم أي اسم مستخدم أو كلمة مرور داخل المنصة.</p>
+              <p className="text-sm text-muted">الدخول بدعوة من مدير المنصة فقط: اسم الحساب وكلمة المرور ورمز تطبيق المصادقة. لا يوجد تسجيل ذاتي.</p>
+              <PasswordForm onDone={() => navigate(from, { replace: true })} />
+              <div className="flex items-center gap-3 text-xs text-muted" aria-hidden>
+                <span className="h-px flex-1 bg-border" />
+                أو
+                <span className="h-px flex-1 bg-border" />
+              </div>
               <button
                 type="button"
                 disabled={!config.data.nafath.configured}
@@ -134,6 +142,12 @@ export function LoginPage() {
                 </li>
               ))}
             </ul>
+            <details className="mt-5 rounded-md border border-border p-3">
+              <summary className="cursor-pointer text-sm font-medium">الدخول بحساب مدعو (كلمة مرور + تطبيق مصادقة)</summary>
+              <div className="mt-3">
+                <PasswordForm onDone={() => navigate(from, { replace: true })} />
+              </div>
+            </details>
             </>
           )}
         </div>

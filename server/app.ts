@@ -14,6 +14,7 @@ import { reportsRouter } from './routes/reports';
 import { transactionsRouter } from './routes/transactions';
 import { telegramRouter } from './telegram/routes';
 import { sameOriginWrites, securityHeaders } from './security/headers';
+import { accessGate, gateEnabled } from './security/gate';
 import { defaultLimiters, LoginLockout, rateLimit } from './security/limits';
 
 export interface AppOptions {
@@ -21,6 +22,8 @@ export interface AppOptions {
   staticDir?: string;
   secret?: string;
   secureCookie?: boolean;
+  /** Invitation gate in front of everything (defaults to MUTABA_ACCESS_GATE=1). */
+  accessGate?: boolean;
 }
 
 export function createApp(db: DB, opts: AppOptions = {}): Express {
@@ -46,6 +49,8 @@ export function createApp(db: DB, opts: AppOptions = {}): Express {
   // Security headers incl. Content-Security-Policy (security review M1).
   app.use(securityHeaders);
   app.use(cookieParser(opts.secret ?? sessionSecret()));
+  // Hosted demo: nothing past this point without a personal invitation (MUTABA_ACCESS_GATE=1).
+  if (opts.accessGate ?? gateEnabled()) app.use(accessGate({ secure }));
   app.use(sessionMiddleware(db, { secure }));
 
   // Limits (security review H3) — after the session, so signed-in users are counted per account.
@@ -60,6 +65,8 @@ export function createApp(db: DB, opts: AppOptions = {}): Express {
   api.use(sameOriginWrites(db));
   api.use(rateLimit(db, 'api', limits.api));
   api.use('/auth/login', rateLimit(db, 'auth', limits.auth), lockout.guard(db));
+  api.use('/auth/password', rateLimit(db, 'auth', limits.auth), lockout.guard(db));
+  api.use('/auth/invite', rateLimit(db, 'auth', limits.auth));
   api.use('/auth', authRouter(db, { secure }, lockout));
   api.use(requireAuth);
   api.use('/assistant', rateLimit(db, 'assistant', limits.assistant));

@@ -7,6 +7,8 @@ interface AuthState {
   user: SessionUser | null;
   loading: boolean;
   login: (userId: number) => Promise<SessionUser>;
+  /** Stores a session the server just opened (password sign-in, accepted invitation). */
+  signedIn: (u: SessionUser) => void;
   logout: () => Promise<void>;
   can: (p: Permission) => boolean;
 }
@@ -45,6 +47,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [qc],
   );
 
+  const signedIn = useCallback(
+    (u: SessionUser) => {
+      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
+      qc.setQueryData(['me'], u);
+    },
+    [qc],
+  );
+
   const logout = useCallback(async () => {
     await apiSend('POST', '/auth/logout');
     qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
@@ -54,7 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const user = me.data ?? null;
   const can = useCallback((p: Permission) => !!user?.permissions.includes(p), [user]);
 
-  return <AuthContext.Provider value={{ user, loading: me.isLoading, login, logout, can }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading: me.isLoading, login, signedIn, logout, can }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthState {

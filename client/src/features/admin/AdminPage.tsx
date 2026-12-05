@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Minus, Pencil, Plus, ShieldAlert } from 'lucide-react';
+import { Check, Copy, KeyRound, Minus, Pencil, Plus, ShieldAlert, UserX } from 'lucide-react';
 import { useState } from 'react';
 import {
   POSITION_CATEGORY_LABELS,
@@ -34,6 +34,8 @@ interface UserRow {
   scope_record_types: string;
   last_login: string | null;
   national_id_last4: string | null;
+  has_credentials?: number;
+  invite_pending?: number;
 }
 interface TgUser {
   id: number;
@@ -91,6 +93,28 @@ function UsersTab() {
   const tg = useQuery({ queryKey: ['/telegram/admin-links'], queryFn: () => apiGet<TgUser[]>('/telegram/admin-links') });
   const [editing, setEditing] = useState<UserRow | 'new' | null>(null);
   const [confirm, setConfirm] = useState<ActionSpec | null>(null);
+  const [invite, setInvite] = useState<{ name: string; url: string; expires_at: string } | null>(null);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const issueInvite = async (u: UserRow) => {
+    try {
+      const r = await apiSend<{ path: string; expires_at: string }>('POST', `/admin/users/${u.id}/invite`);
+      setInvite({ name: u.name, url: `${window.location.origin}${r.path}`, expires_at: r.expires_at });
+      void qc.invalidateQueries({ queryKey: ['/admin/users'] });
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'تعذر إصدار الدعوة');
+    }
+  };
+  const askRevoke = (u: UserRow) =>
+    setConfirm({
+      title: 'إلغاء بيانات الدخول',
+      confirmLabel: 'إلغاء الدخول',
+      variant: 'danger',
+      summary: `ستُحذف كلمة مرور «${u.name}» وربط تطبيق المصادقة، وتنتهي جلساته فوراً. يحتاج دعوة جديدة ليدخل مرة أخرى.`,
+      fields: [],
+      submit: () => apiSend('DELETE', `/admin/users/${u.id}/credentials`),
+      successMessage: 'تم إلغاء بيانات الدخول',
+    });
   const linked = new Set((tg.data ?? []).filter((x) => x.telegram_linked).map((x) => x.id));
   const askUnlink = (u: UserRow) =>
     setConfirm({
@@ -121,7 +145,7 @@ function UsersTab() {
           <table className="w-full text-sm">
             <thead className="bg-surface-subtle text-xs text-muted">
               <tr>
-                {['الاسم', 'الحساب', 'الدور', 'المواقع', 'الإدارات', 'أنواع السجلات', 'تليجرام', 'الحالة', 'آخر دخول', ''].map((h) => (
+                {['الاسم', 'الحساب', 'الدور', 'المواقع', 'الإدارات', 'أنواع السجلات', 'تليجرام', 'الدخول', 'الحالة', 'آخر دخول', ''].map((h) => (
                   <th key={h} scope="col" className="h-11 px-3 text-right font-semibold">
                     {h}
                   </th>
@@ -155,6 +179,23 @@ function UsersTab() {
                       <span className="text-muted">غير مربوط</span>
                     )}
                   </td>
+                  <td className="px-3 py-2 text-xs">
+                    <div className="flex flex-col items-start gap-1">
+                      {u.has_credentials ? <Badge tone="success">مفعّل</Badge> : u.invite_pending ? <Badge tone="warning">دعوة مُرسلة</Badge> : <Badge tone="neutral">بلا دخول</Badge>}
+                      {u.active ? (
+                        <div className="flex gap-1">
+                          <Button size="sm" variant="quiet" icon={<KeyRound className="size-3.5" aria-hidden />} onClick={() => void issueInvite(u)}>
+                            {u.has_credentials ? 'دعوة جديدة' : 'دعوة'}
+                          </Button>
+                          {(u.has_credentials || u.invite_pending) ? (
+                            <Button size="sm" variant="quiet" icon={<UserX className="size-3.5" aria-hidden />} onClick={() => askRevoke(u)}>
+                              إلغاء
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  </td>
                   <td className="px-3 py-2">{u.active ? <Badge tone="success">نشط</Badge> : <Badge tone="neutral">معطل</Badge>}</td>
                   <td className="num px-3 py-2 text-xs">{fmtDateTime(u.last_login)}</td>
                   <td className="px-3 py-2">
@@ -170,6 +211,32 @@ function UsersTab() {
       )}
       {editing && <UserForm user={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       <ActionDialog spec={confirm} onClose={() => setConfirm(null)} />
+      <Modal
+        open={!!invite}
+        title={`دعوة دخول — ${invite?.name ?? ''}`}
+        onClose={() => setInvite(null)}
+        footer={
+          <Button
+            variant="primary"
+            icon={<Copy className="size-4" aria-hidden />}
+            onClick={() => {
+              if (invite) void navigator.clipboard?.writeText(invite.url).then(() => toast('success', 'تم نسخ رابط الدعوة'));
+            }}
+          >
+            نسخ الرابط
+          </Button>
+        }
+      >
+        {invite && (
+          <div className="space-y-3 text-sm">
+            <p>أرسل هذا الرابط للشخص نفسه مباشرة. يعمل مرة واحدة، وينتهي في {fmtDateTime(invite.expires_at)}.</p>
+            <p dir="ltr" className="select-all break-all rounded-sm border border-border bg-surface-subtle p-2 font-mono text-xs">
+              {invite.url}
+            </p>
+            <p className="text-xs text-muted">لن يظهر الرابط مرة أخرى. إن ضاع، أصدر دعوة جديدة (تُلغى السابقة تلقائياً).</p>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

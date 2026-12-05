@@ -13,6 +13,7 @@ import {
 } from '../../shared/domain';
 import { writeAudit } from '../audit/audit';
 import type { LoginLockout } from '../security/limits';
+import { completeInvite, inspectInvite, issueInvite, passwordSignIn, revokeCredentials, SignInError, startInvite } from '../auth/credentials';
 import {
   authMode,
   can,
@@ -57,7 +58,7 @@ export function authRouter(db: DB, opts: SessionOptions, lockout?: LoginLockout)
 
   /** What the login screen should offer. Public, carries no user data. */
   r.get('/config', (_req, res) => {
-    res.json({ mode: authMode(), nafath: { configured: false }, idleMinutes: sessionIdleMinutes() });
+    res.json({ mode: authMode(), nafath: { configured: false }, password: true, idleMinutes: sessionIdleMinutes() });
   });
 
   /** Demo login screen: lists active demo users (names and roles only). Demo mode only. */
@@ -82,6 +83,25 @@ export function authRouter(db: DB, opts: SessionOptions, lockout?: LoginLockout)
     }
     lockout?.succeed(req.ip ?? 'unknown');
     createSession(db, req, res, u, 'demo', opts);
+    res.json(toSessionUser(u));
+  });
+
+  /* ── invitation accounts: password + authenticator app ── */
+  r.post('/password', async (req, res) => {
+    try {
+      const u = await passwordSignIn(db, req, res, body(req), opts);
+      lockout?.succeed(req.ip ?? 'unknown');
+      res.json(toSessionUser(u));
+    } catch (e) {
+      if (e instanceof SignInError) lockout?.recordFailure(db, req, e.reason);
+      throw e;
+    }
+  });
+  r.post('/invite/inspect', (req, res) => res.json(inspectInvite(db, String(body(req).token ?? ''))));
+  r.post('/invite/start', (req, res) => res.json(startInvite(db, String(body(req).token ?? ''))));
+  r.post('/invite/complete', async (req, res) => {
+    const b = body(req);
+    const u = await completeInvite(db, req, res, String(b.token ?? ''), String(b.password ?? ''), String(b.code ?? ''), opts);
     res.json(toSessionUser(u));
   });
 
@@ -224,6 +244,19 @@ export function coreRouter(db: DB): Router {
   r.get('/admin/users', (req, res) => res.json(listUsers(ctxOf(db, req))));
   r.post('/admin/users', (req, res) => res.status(201).json(createUser(ctxOf(db, req), body(req))));
   r.patch('/admin/users/:id', (req, res) => res.json(updateUser(ctxOf(db, req), idParam(req), body(req))));
+  r.post('/admin/users/:id/invite', (req, res) => {
+    const ctx = ctxOf(db, req);
+    if (!can(ctx.user, 'admin.manage')) throw forbidden();
+    const { token, expires_at } = issueInvite(db, ctx.user, idParam(req));
+    // The token travels in the URL fragment: browsers never send it to the server or in Referer headers.
+    res.status(201).json({ path: `/invite#${token}`, expires_at });
+  });
+  r.delete('/admin/users/:id/credentials', (req, res) => {
+    const ctx = ctxOf(db, req);
+    if (!can(ctx.user, 'admin.manage')) throw forbidden();
+    revokeCredentials(db, ctx.user, idParam(req));
+    res.json({ ok: true });
+  });
   r.post('/admin/scope-preview', (req, res) => res.json(scopePreview(ctxOf(db, req), body(req))));
   r.patch('/admin/sites/:siteId', (req, res) => res.json(updateSite(ctxOf(db, req), String(req.params.siteId), body(req))));
   r.post('/admin/departments', (req, res) => res.status(201).json(createDepartment(ctxOf(db, req), body(req))));

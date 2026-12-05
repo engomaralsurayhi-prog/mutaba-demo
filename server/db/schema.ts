@@ -398,6 +398,51 @@ const MIGRATIONS: string[] = [
   ALTER TABLE audit_log ADD COLUMN prev_hash TEXT;
   ALTER TABLE audit_log ADD COLUMN hash TEXT;
   `,
+  /* 006 — invitation accounts: password + authenticator app (interim sign-in until Nafath) */ `
+  -- sessions.method gains 'password'. SQLite cannot change a CHECK in place: rebuild the table.
+  CREATE TABLE sessions_new (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    method TEXT NOT NULL CHECK (method IN ('demo','nafath','password')),
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT,
+    revoked_reason TEXT,
+    ip TEXT,
+    user_agent TEXT
+  );
+  INSERT INTO sessions_new SELECT id, user_id, method, created_at, last_seen_at, expires_at, revoked_at, revoked_reason, ip, user_agent FROM sessions;
+  DROP TABLE sessions;
+  ALTER TABLE sessions_new RENAME TO sessions;
+  CREATE INDEX ix_sessions_user ON sessions(user_id);
+
+  -- One credential per user: scrypt password hash + encrypted TOTP secret. Never the password itself.
+  CREATE TABLE credentials (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id),
+    password_hash TEXT NOT NULL,
+    totp_secret TEXT NOT NULL,
+    totp_last_step INTEGER NOT NULL DEFAULT 0,
+    failed_count INTEGER NOT NULL DEFAULT 0,
+    locked_until TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  -- One-time invitations issued by the platform administrator. Only a SHA-256 of the token is stored.
+  CREATE TABLE invites (
+    id INTEGER PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    created_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    revoked_at TEXT,
+    pending_totp TEXT
+  );
+  CREATE INDEX ix_invites_user ON invites(user_id);
+  `,
 ];
 
 export function migrate(db: DatabaseSync): void {

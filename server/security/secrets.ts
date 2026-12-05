@@ -22,6 +22,11 @@ export function dataKey(envName: 'MUTABA_FILE_KEY' | 'MUTABA_BACKUP_KEY' | 'MUTA
   return Buffer.from(hkdfSync('sha256', material || sessionSecret(), 'mutaba-v1', envName, 32));
 }
 
+/** A key for a narrower purpose, derived from one of the vault keys (e.g. TOTP secrets from the file key). */
+export function subKey(envName: 'MUTABA_FILE_KEY', purpose: string): Buffer {
+  return Buffer.from(hkdfSync('sha256', dataKey(envName), 'mutaba-sub-v1', purpose, 32));
+}
+
 const MAGIC = Buffer.from('MTBE1');
 const IV = 12;
 const TAG = 16;

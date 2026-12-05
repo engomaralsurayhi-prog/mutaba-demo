@@ -17,3 +17,12 @@ services:
       # Render serves HTTPS: Secure/__Host- cookies, HTTPS redirect and HSTS.
       - key: MUTABA_SECURE
         value: "1"
+      # Closed by invitation: only someone holding a signed access link sees the site.
+      # The owner link is printed in the service log at startup; issue more at /access/admin.
+      - key: MUTABA_ACCESS_GATE
+        value: "1"
+      - key: MUTABA_ACCESS_KEY
+        generateValue: true
+      # Security events (ECS JSON) to the service log.
+      - key: MUTABA_SECURITY_LOG
+        value: stdout

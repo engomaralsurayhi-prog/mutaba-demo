@@ -4,6 +4,7 @@ import { LoadingRegion, Skeleton } from './components/ui';
 import { AdminPage } from './features/admin/AdminPage';
 import { AuditPage } from './features/admin/AuditPage';
 import { AttendancePage } from './features/attendance/AttendancePage';
+import { InvitePage } from './features/auth/InvitePage';
 import { LoginPage } from './features/auth/LoginPage';
 import { DashboardPage } from './features/dashboard/DashboardPage';
 import { DeliverablesPage } from './features/deliverables/DeliverablesPage';
@@ -36,6 +37,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/invite" element={<InvitePage />} />
       <Route
         element={
           <RequireAuth>

@@ -6,6 +6,7 @@ import { DEFAULT_DB_PATH, openDb, scalar } from './db/connection';
 import { seed } from './db/seed';
 import { auditHead } from './audit/chain';
 import { securityEvent } from './security/events';
+import { gateEnabled, ownerLinkForLog } from './security/gate';
 import { scannerConfigured } from './security/scan';
 import { missingProductionSecrets } from './security/secrets';
 
@@ -59,6 +60,11 @@ console.log(
     ? 'وضع التشغيل: إنتاج — الدخول التجريبي معطّل، والدخول عبر نفاذ فقط.'
     : 'وضع التشغيل: تجريبي — الدخول بلا كلمة مرور. لا تستخدم هذا الوضع مع بيانات حقيقية.',
 );
+if (gateEnabled()) {
+  // Only the hosting account can read the server log: the owner link goes there and nowhere else.
+  console.log('نسخة العرض مغلقة بالدعوات. رابط المالك (صالح 30 يوماً، يفتح صفحة إصدار الدعوات /access/admin):');
+  console.log(ownerLinkForLog());
+}
 const server = app.listen(port, () => {
   console.log(`منصة «متابعة» تعمل على http://localhost:${port}${serveStatic ? '' : ' (واجهة برمجية فقط — الواجهة عبر Vite على 5173)'}`);
 });

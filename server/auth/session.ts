@@ -177,7 +177,7 @@ export function sessionMiddleware(db: DB, opts: SessionOptions = { secure: false
 }
 
 /** Creates a fresh session (new token every sign-in — no fixation) and sets the cookie. */
-export function createSession(db: DB, req: Request, res: Response, user: AuthUser, method: 'demo' | 'nafath', opts: SessionOptions): void {
+export function createSession(db: DB, req: Request, res: Response, user: AuthUser, method: 'demo' | 'nafath' | 'password', opts: SessionOptions): void {
   revokeCurrentSession(db, req, 'replaced');
   const token = randomBytes(32).toString('base64url');
   const now = new Date();
@@ -193,7 +193,7 @@ export function createSession(db: DB, req: Request, res: Response, user: AuthUse
     String(req.headers['user-agent'] ?? '').slice(0, 200) || null,
   ]);
   run(db, 'UPDATE users SET last_login = ? WHERE id = ?', [now.toISOString(), user.id]);
-  writeAudit(db, user, { recordType: 'session', recordId: user.id, ref: user.username, action: 'login', source: method === 'nafath' ? 'nafath' : 'demo-login' });
+  writeAudit(db, user, { recordType: 'session', recordId: user.id, ref: user.username, action: 'login', source: method === 'demo' ? 'demo-login' : method, after: { ip: req.ip ?? null, method } });
   res.cookie(cookieName(opts.secure), token, {
     httpOnly: true,
     secure: opts.secure,

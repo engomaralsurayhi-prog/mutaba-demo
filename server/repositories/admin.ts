@@ -21,6 +21,9 @@ export interface UserAdminRow {
   created_at: string;
   /** Last 4 digits only — the national ID itself is never stored or returned. */
   national_id_last4: string | null;
+  /** Invitation sign-in: whether the user has set a password + app, and whether an invitation is open. */
+  has_credentials?: number;
+  invite_pending?: number;
 }
 
 /** Every user column except the national ID hash, which never leaves the server. */
@@ -32,7 +35,15 @@ function requireAdmin(ctx: Ctx): void {
 
 export function listUsers(ctx: Ctx): UserAdminRow[] {
   requireAdmin(ctx);
-  return all<UserAdminRow>(ctx.db, `SELECT ${USER_COLS} FROM users ORDER BY active DESC, role, name`);
+  const now = new Date().toISOString();
+  return all<UserAdminRow>(
+    ctx.db,
+    `SELECT ${USER_COLS},
+       EXISTS (SELECT 1 FROM credentials c WHERE c.user_id = users.id) AS has_credentials,
+       EXISTS (SELECT 1 FROM invites i WHERE i.user_id = users.id AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ?) AS invite_pending
+     FROM users ORDER BY active DESC, role, name`,
+    [now],
+  );
 }
 
 function parseScopeList(v: unknown, allowed: readonly string[] | null, field: string): string[] {
